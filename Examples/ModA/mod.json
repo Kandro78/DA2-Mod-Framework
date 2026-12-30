@@ -1,0 +1,16 @@
+{
+  // Everything here is optional. Text between // and the end of the line is a comment.
+  "name": "Example Mod A",
+  "version": "1.0.0",
+  "author": "you",
+  "description": "Renames Shield Bash, makes it cheaper and says hello when a save has loaded.",
+
+  // The number is the string's number in the talk table.
+  "text": [ { "locale": "en-us", "strings": { "379934": "Shield Bash (Mod A)" } } ],
+
+  // Mod B changes the cooldown in the same row. Both changes stay.
+  "tables": [ { "table": "ABI_", "id": 101010, "set": { "Cost": 5 } } ],
+
+  // override\moda_module.ncs runs before the game's module_core. Its source is in source\.
+  "scripts": [ { "script": "module_core", "pre": "moda_module" } ]
+}

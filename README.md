@@ -1,0 +1,44 @@
+# DA2 Mod Framework
+
+A mod loader for Dragon Age II (version 1.04, `DragonAge2.exe` of the EA/Steam release). Several mods can change the same talk
+table, script, data table, item, creature or plot at once. The framework merges their changes when the game starts and writes
+down who changed what, and who won where two mods wanted the same thing.
+
+- Nothing of the game is changed on disk: no patched exe, no overwritten files. The merged copies exist only while the game runs.
+- Mods are folders in `Mods` with a `mod.json`. No programming is needed for texts, tables, items, creatures and plot conditions.
+- Scripts are hooked before or after the game's own one, so nobody has to replace `module_core` any more.
+- Native mods (C or C++) get a small interface: [`src/da2mf.h`](src/da2mf.h).
+
+In development: there is no release yet.
+
+## Building
+
+You need Windows and Visual Studio 2022 or its free Build Tools with "Desktop development with C++". Everything else is in the
+repository.
+
+```powershell
+git clone https://github.com/Kandro78/DA2-Mod-Framework.git
+cd DA2-Mod-Framework
+powershell -ExecutionPolicy Bypass -File build.ps1
+```
+
+The result is `build\release\winmm.dll`; it goes into the game's `bin_ship` folder. `build\selftest` holds a build with test code
+in it, which is not for playing. If Visual Studio is not found, name its folder: `build.ps1 -VsDir "<folder>"`.
+
+The example mods in `Examples` hook two scripts. Their source is in `source`; compiled scripts are not in the repository. Compile
+them into the `override` folder beside it with BioWare's Dragon Age toolset or another compiler that writes Dragon Age II scripts,
+or let `build.ps1 -ScriptCompiler <command>` call yours.
+
+The tests need an installed game (`DA2_DIR` = its folder) and the test tools of my other Dragon Age II mods, which are not public.
+`test\offline.py` runs the mergers over the game's own files without starting the game.
+
+## What is not in here
+
+No file of the game, no dump or decompiled code of it, and no save. `tools\check_public.py` checks the whole history and every
+release archive for that.
+
+## License
+
+[MIT](LICENSE). Dear ImGui in `third_party/imgui` has its own MIT license. For AI modification and training, please ask me first.
+
+Dragon Age II is a trademark of Electronic Arts. This project is not connected with EA or BioWare.

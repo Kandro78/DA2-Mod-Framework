@@ -1,0 +1,12 @@
+{ // Collides on purpose with ModA and ModB; last by name, so it has to win.
+  "name": "Conflict test", "version": "0.0.1",
+  "text": [ { "locale": "en-us", "strings": { "379934": "Shield Bash (conflict)" } }, { "locale": "en-us", "yield": true, "strings": { "6204316": "must not show" } } ],
+  "tables": [ { "table": "Abilities", "id": 101010, "set": { "Cooldown": 9 } }, { "table": "ABI_", "id": 101010, "set": { "Cost": 5 } } ],
+  "resources": [
+    { "file": "prm000im_frozen_boots.uti", "edits": [
+      { "path": "PropertiesList[PropertyID=1201].PropertyPower", "set": 3.5 },
+      { "path": "PropertiesList[PropertyID=7999]", "remove": true },
+      { "path": "PropertiesList", "add": { "PropertyID": 15, "PropertyPower": 2 } } ] },
+    { "file": "plt_qcr000pt_main.plo", "conditions": [ { "flag": 257, "or": { "all": [ { "plot": "qcr000pt_main", "flag": 3 }, { "not": { "plot": "5FBF48C14DF34B8DBB5D8F9A06FA114F", "flag": 7 } } ] } }, { "flag": 900, "set": { "plot": "qcr000pt_main", "flag": 4 } } ] }
+  ]
+}

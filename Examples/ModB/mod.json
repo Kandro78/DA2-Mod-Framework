@@ -1,0 +1,13 @@
+{
+  "name": "Example Mod B",
+  "version": "1.0.0",
+  "author": "you",
+  "description": "Rewrites Shield Bash's description, shortens its cooldown and listens to rules_core.",
+
+  // The same as "strings", from a file: one line per string, number, tab, text.
+  "text": [ { "file": "text_en-us.tsv", "locale": "en-us" } ],
+
+  "tables": [ { "table": "ABI_", "id": 101010, "set": { "Cooldown": 8 } } ],
+
+  "scripts": [ { "script": "rules_core", "post": "modb_rules" } ]
+}

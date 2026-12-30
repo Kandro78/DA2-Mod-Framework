@@ -1,0 +1,2 @@
+Dear ImGui v1.93.0 (https://github.com/ocornut/imgui, tag v1.93.0), MIT licence (LICENSE.txt).
+The core files and the dx11 backend, unmodified.

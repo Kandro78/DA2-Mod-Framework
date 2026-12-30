@@ -1,0 +1,35 @@
+build/
+__pycache__/
+
+# compiled code
+*.dll
+*.exe
+*.exp
+*.lib
+*.obj
+*.pdb
+
+# never the game's files, dumps of them, or saves; compiled scripts are built from source
+*.erf
+*.rim
+*.rimp
+*.ncs
+*.gda
+*.tlk
+*.utc
+*.uti
+*.utp
+*.plo
+*.cnv
+*.gfx
+*.ldf
+*.asm
+*.xnb
+*.das
+
+# archives, logs, screenshots
+*.zip
+*.7z
+*.log
+*.dmp
+*.bmp
