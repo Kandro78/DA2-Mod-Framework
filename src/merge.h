@@ -180,15 +180,17 @@ private:
         }
     }
 
+    void Lost(const Loose& winner, const Loose& l) {  // names the whole file that is not used, if it says something else
+        Bytes a, b;
+        if (!ReadFileAll(winner.path, a) || !ReadFileAll(l.path, b) || a == b) return;
+        conflicts++; Say("CONFLICT whole file " + Utf8(l.name) + ": " + winner.owner + " wins over " + l.owner);
+    }
     void WholeFiles() {
         std::map<std::wstring, const Loose*> seen;
         for (auto& l : loose) {
-            bool merged = EndsWith(l.name, L".gda") || EndsWith(l.name, L".tlk");  // these two get merged by content below
+            bool merged = EndsWith(l.name, L".gda") || EndsWith(l.name, L".tlk") && (StartsWith(l.name, L"core_") || StartsWith(l.name, L"campaign_base_"));  // by content, below
             auto s = seen.find(l.name);
-            if (s != seen.end() && !merged && (l.mod >= 0 || s->second->mod >= 0 || EndsWith(l.name, L".ncs"))) {
-                Bytes a, b;
-                if (ReadFileAll(l.path, a) && ReadFileAll(s->second->path, b) && a != b) { conflicts++; Say("CONFLICT whole file " + Utf8(l.name) + ": " + l.owner + " wins over " + s->second->owner); }
-            }
+            if (s != seen.end() && !merged && (l.mod >= 0 || s->second->mod >= 0 || EndsWith(l.name, L".ncs"))) Lost(l, *s->second);
             seen[l.name] = &l;
         }
         for (auto& s : seen) if (s.second->mod >= 0) {
@@ -355,7 +357,7 @@ private:
         for (auto& l : loose) if (EndsWith(l.name, L".gda")) {
             auto s = find(l.name);
             Table t;
-            if (s == sheets.end()) continue;  // a table the game doesn't merge: a whole file like any other
+            if (s == sheets.end()) { if (Winner(l.name) != &l) Lost(*Winner(l.name), l); continue; }  // a table the game doesn't merge: a whole file like any other
             if (!ReadFileAll(l.path, b) || !GdaRead(b, t) || t.Col(kIdColumn) < 0) { errors++; Say("ERROR " + l.owner + ": " + Utf8(l.name) + " is no table, ignored"); continue; }
             s->second.loose.push_back({&l, std::move(t)});
         }

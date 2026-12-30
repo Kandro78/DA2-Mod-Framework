@@ -16,13 +16,6 @@ static void(__cdecl* const kbDefaults)() = (void(__cdecl*)())0x6496D0;  // clear
 static void(__cdecl* const kbLoad)() = (void(__cdecl*)())0x60D040;      // reads KeyBindings.ini: at startup and for Cancel
 static const KbAccepts kbAccepts = (KbAccepts)0x7AA250;                 // whether an action takes a key
 
-#define MF_BYTES_GETMGR {0}
-#define MF_BYTES_ADDMAP {0}
-#define MF_BYTES_WCTOR {0}
-#define MF_BYTES_WDTOR {0}
-#define MF_BYTES_LCTOR {0}
-#define MF_BYTES_LDTOR {0}
-#define MF_BYTES_SETKEY {0}
 struct KeyState { BYTE* entry; bool down; std::vector<std::pair<DA2MF_Tick, void*>> calls; };
 static std::vector<KeyState> g_keys;  // beside g_merger.keys
 static bool g_keysOn;                 // the call sites are changed
@@ -92,7 +85,7 @@ static bool __fastcall OurAccepts(void* entry, void*, const DWORD* code) {
 static void InstallKeys() {
     struct { DWORD target; void* ours; int calls; } sites[] = {{(DWORD)kbDefaults, (void*)OurDefaults, 0}, {(DWORD)kbLoad, (void*)OurLoad, 0}, {(DWORD)kbAccepts, (void*)OurAccepts, 0}};
     // the functions we call ourselves, by their first bytes
-    static const struct { DWORD at; BYTE b[8]; } same[] = {{0x7AC9C0, MF_BYTES_GETMGR}, {0x79AB80, MF_BYTES_ADDMAP}, {0x8E16B0, MF_BYTES_WCTOR}, {0x8D9740, MF_BYTES_WDTOR}, {0x90EB70, MF_BYTES_LCTOR}, {0x790C30, MF_BYTES_LDTOR}, {0x7AA480, MF_BYTES_SETKEY}};
+    static const struct { DWORD at; BYTE b[8]; } same[] = {{0x7AC9C0, {0x6A, 0xFF, 0x68, 0x4B, 0x70, 0xB4, 0x00, 0x64}}, {0x79AB80, {0x6A, 0xFF, 0x68, 0x8B, 0xBF, 0xB8, 0x00, 0x64}}, {0x8E16B0, {0x6A, 0xFF, 0x68, 0x78, 0xC7, 0xB5, 0x00, 0x64}}, {0x8D9740, {0x6A, 0xFF, 0x68, 0xC8, 0xF8, 0xBB, 0x00, 0x64}}, {0x90EB70, {0x6A, 0xFF, 0x68, 0x4B, 0xC4, 0xB5, 0x00, 0x64}}, {0x790C30, {0x6A, 0xFF, 0x68, 0x8B, 0x24, 0xBA, 0x00, 0x64}}, {0x7AA480, {0x6A, 0xFF, 0x68, 0xB8, 0x55, 0xBA, 0x00, 0x64}}};
     for (auto& s : same) if (memcmp((void*)s.at, s.b, 8)) { Log("other code at %08lx: no keys of mods in the game's settings", s.at); return; }
     auto nt = (IMAGE_NT_HEADERS*)(0x400000 + ((IMAGE_DOS_HEADER*)0x400000)->e_lfanew);
     auto text = IMAGE_FIRST_SECTION(nt);

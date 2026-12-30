@@ -86,6 +86,7 @@ struct JsonReader {
                 if (obj) {
                     if (p >= end || *p != '"') return Fail("a name in quotes is missing");
                     if (!Str(key)) return false;
+                    if (v[key.c_str()].line) return Fail(("\"" + key + "\" is there twice").c_str());
                     Space();
                     if (p >= end || *p++ != ':') return Fail("a : is missing");
                 }

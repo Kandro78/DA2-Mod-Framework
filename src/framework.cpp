@@ -67,6 +67,8 @@ static BOOL CALLBACK MergeNow(PINIT_ONCE, PVOID, PVOID*) {
         g_merger.keys.push_back({-1, "list", "MF_ShowModList", Json(), 0x10000040});  // F6
         g_merger.keyRows = true;
         g_merger.Run({});
+        static const uint8_t ready[] = "NCS V1.0B\0\0\0\x17\x1E\0\0\0\0\x08\x20\0\x20";  // void main() {}
+        g_merger.files[L"mf_ready.ncs"] = Bytes(ready, ready + sizeof ready);  // ApiGameLoaded
         for (auto& l : g_merger.log) Log("%s", l.c_str());
         for (auto& f : g_merger.files) if (!Serve(f.first, f.second, g_merger.Winner(f.first) && g_merger.Winner(f.first)->mod < 0)) { g_merger.errors++; Log("ERROR %s could not be written to Mods\\_cache", Utf8(f.first).c_str()); }
         Log("merged %d files in %lu ms: %d texts, %d table cells, %d script hooks, %d other edits, %d conflicts, %d errors", (int)g_served.size(), GetTickCount() - t,

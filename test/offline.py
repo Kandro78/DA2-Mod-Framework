@@ -112,6 +112,10 @@ def t_merge():
     mods, over, out = fresh('Mods'), fresh('over'), fresh('merged')
     for m in ('Examples/ModA', 'Examples/ModB', 'test/conflict/ZConflict'):
         shutil.copytree(os.path.join(ROOT, m), os.path.join(mods, os.path.basename(m)))
+    for m, b in ('ModA', b'one'), ('ModB', b'two'):  # tables and talk tables that are not merged: the loser is named
+        for f in 'zz_unknown.gda', 'da2_prc_seb_en-us.tlk':
+            with open(os.path.join(mods, m, 'override', f), 'wb') as h:
+                h.write(b)
     cp = os.path.join(over, 'DA2 Community Patch')
     shutil.copytree(os.path.join(os.path.dirname(ROOT), 'DA2 Community Patch', 'build', 'release', 'override'), cp)
     rc, log = run('merge', GAME, mods, out, over)
@@ -143,7 +147,7 @@ def t_merge():
     props = [(p['PropertyID'], p['PropertyPower']) for p in gff3.Gff3(rd(os.path.join(out, 'prm000im_frozen_boots.uti'))).struct(0)['PropertiesList']]
     check(props == [(5501, 1.0), (1201, 3.5), (8000, 1.0), (15, 2.0)], f'item: one property changed, one removed, one added {props}')
     want = ['CONFLICT text en-us 379934: ZConflict "Shield Bash (conflict)" wins over ModA', 'CONFLICT table Abilities row 101010 column Cooldown: ZConflict "9" wins over ModB "8"',
-            'TEXT en-us 6204316: ZConflict leaves it to ModB', 'MOD 1: Example Mod A 1.0.0', 'SCRIPT rules_core.ncs after: modb_rules, ModB']
+            'CONFLICT whole file zz_unknown.gda: ModB wins over ModA', 'CONFLICT whole file da2_prc_seb_en-us.tlk: ModB wins over ModA', 'TEXT en-us 6204316: ZConflict leaves it to ModB', 'MOD 1: Example Mod A 1.0.0', 'SCRIPT rules_core.ncs after: modb_rules, ModB']
     check(all(w in log for w in want) and 'column Cost: ZConflict' not in log, 'log: names the conflicts, and the same value twice is none')
     check(run('merge', GAME, mods, out, over)[1].rsplit('\n', 2)[0] == log.rsplit('\n', 2)[0], 'the same result twice')
 
@@ -152,12 +156,14 @@ def t_broken():
     """broken input: every mistake is named, nothing crashes"""
     mods = fresh('Broken')
     bad = {'a_syntax': '{ "name": "x" ', 'b_types': '{"text": {"1": "x"}, "scripts": [{"script": "../x", "pre": "y"}, {"script": "module_core", "pre": "nofile"}], "tables": [{"table": "nope", "id": 1, "set": {}}, {"table": "ABI_", "id": 5555555, "set": {"Cost": 1}}, {"table": "ABI_", "id": 101010, "set": {"Nope": 1, "Cost": "x"}}]}',
-           'c_res': '{"text": [{"file": "../../secret.tsv"}, {"strings": {"x": "y"}}], "resources": [{"file": "..\\\\x.uti"}, {"file": "module_core.ncs", "edits": []}, {"file": "prm000im_frozen_boots.uti", "edits": [{"path": "Nope[", "set": 1}, {"path": "", "set": 1}]}], "typo": 1}'}
+           'c_res': '{"text": [{"file": "../../secret.tsv"}, {"strings": {"x": "y"}}], "resources": [{"file": "..\\\\x.uti"}, {"file": "module_core.ncs", "edits": []}, {"file": "prm000im_frozen_boots.uti", "edits": [{"path": "Nope[", "set": 1}, {"path": "", "set": 1}]}], "typo": 1}',
+           'd_twice': '{"text": [],\n"text": []}'}
     for k, v in bad.items():
         os.makedirs(os.path.join(mods, k)); open(os.path.join(mods, k, 'mod.json'), 'w').write(v)
     rc, blog = run('merge', GAME, mods, fresh('merged_b'))
     with open(os.path.join(B, 'broken.log'), 'w', encoding='utf-8') as f:
         f.write(blog)
+    check('d_twice\\mod.json: line 2: "text" is there twice' in blog, 'broken mods: a part that is there twice')
     check(rc == 0 and blog.count('ERROR') >= 13 and '0 files' in blog, f"broken mods: {blog.count('ERROR')} errors named, nothing merged")
 
 

@@ -36,10 +36,11 @@ typedef struct DA2MF_Api {
     /* Calls tick several times a frame while the game reads its input, also in the main menu; not during loading screens. */
     int(__cdecl* OnTick)(DA2MF_Tick tick, void* user);
 
-    /* 1 while a save is loaded. Scripts run only then. */
+    /* 1 while a save is loaded (0 in the main menu). Scripts run only then. Asks the game twice a second at most. */
     int(__cdecl* GameLoaded)(void);
 
-    /* Runs a compiled script, like "runscript name arguments" in the console. Main thread only (from a callback). */
+    /* Runs a compiled script, like "runscript name arguments" in the console; it has run when this returns. 0: the game
+       refused it. Main thread only (from a callback). */
     int(__cdecl* RunScript)(const char* name, const char* arguments);
 
     /* Scripts talk to you with PrintToLog("@<tag> <text>"); message gets <text>. Tags are not case-sensitive.

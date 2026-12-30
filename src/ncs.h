@@ -15,13 +15,6 @@ static void NcsCall(Bytes& b, const std::wstring& script) {
     b.insert(b.end(), call, call + sizeof call);
 }
 
-// PrintToLog("<text>"): the game drops it, a hook of ours hands it to the native mods
-static void NcsPrint(Bytes& b, const std::string& text) {
-    b.push_back(4); b.push_back(5); b.push_back((uint8_t)(text.size() >> 8)); b.push_back((uint8_t)text.size());
-    b.insert(b.end(), text.begin(), text.end());
-    for (uint8_t v : {5, 0, 0, 5, 1}) b.push_back(v);
-}
-
 static bool NcsAround(const Bytes& in, const Bytes& pre, const Bytes& post, Bytes& out) {
     if (in.size() < 21 || memcmp(in.data(), "NCS V1.0B", 9)) return false;
     size_t jsr = in[13] == 2 && in[14] == 3 ? 15 : 13;

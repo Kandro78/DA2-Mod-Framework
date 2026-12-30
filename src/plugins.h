@@ -28,14 +28,21 @@ static int __cdecl ApiOnTick(DA2MF_Tick f, void* user) {
     g_ticks.push_back({f, nullptr, user, ModName(m), "", false});
     return 1;
 }
-static int __cdecl ApiGameLoaded() { return g_runScript && ModuleLoaded(); }
+static bool RunLine(const wchar_t* line) { const wchar_t* r = g_runScript(line); return r && !wcscmp(r, L"Success"); }
+// The main menu is a module too, but the game refuses every script there: ask with an empty one, twice a second at most
+static int __cdecl ApiGameLoaded() {
+    static DWORD asked; static bool yes;
+    if (!g_runScript || !ModuleLoaded()) return yes = false;
+    DWORD now = GetTickCount();
+    if (GetCurrentThreadId() == g_gameThread && now - asked >= 500) { asked = now; yes = RunLine(L"mf_ready"); }
+    return yes;
+}
 static int __cdecl ApiRunScript(const char* name, const char* args) {
     if (!name || !g_runScript || GetCurrentThreadId() != g_gameThread || !ModuleLoaded()) return 0;
     std::wstring line = Wide(name);
     if (line.empty() || line.find_first_of(L" \t") != line.npos) return 0;
     if (args && *args) line += L" " + Wide(args);
-    g_runScript(line.c_str());
-    return 1;
+    return RunLine(line.c_str());
 }
 static int __cdecl ApiOnScript(const char* tag, DA2MF_Message f, void* user) {
     int m = Caller(_ReturnAddress());
@@ -85,6 +92,7 @@ static int __cdecl ApiGetText(uint32_t strref, wchar_t* text, int size) {
 static const DA2MF_Api g_api = {DA2MF_VERSION, ApiLog, ApiOnTick, ApiGameLoaded, ApiRunScript, ApiOnScript, ApiGetText, ApiOnKey};
 
 static void LoadPlugins() {
+    SetThreadErrorMode(SEM_FAILCRITICALERRORS, nullptr);  // no Windows message box behind the game; the log has the reason
     for (size_t i = 0; i < g_merger.mods.size(); i++) if (g_merger.mods[i].enabled) for (auto& path : g_merger.mods[i].dlls) {
         std::string name = ModName((int)i) + "\\" + Utf8(path.substr(path.find_last_of(L'\\') + 1));
         HMODULE m = LoadLibraryExW(path.c_str(), nullptr, LOAD_WITH_ALTERED_SEARCH_PATH);
