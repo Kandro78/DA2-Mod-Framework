@@ -9,7 +9,7 @@ MAGIC = [b'GFF V', b'E\0R\0F\0', b'ERF V', b'NCS V', b'MZ', b'CFX', b'CWS', b'GF
 GFF3 = re.compile(rb'\A[A-Z]{3} V3\.2')
 # an absolute path with a folder name in it; C:\Program Files and C:\Windows are the same everywhere
 PATH = re.compile(r'(?<![A-Za-z0-9])[A-Za-z]:[\\/]{1,2}(?!Program Files|Windows)[A-Za-z][\w .-]*[\\/]|/(?:home|Users)/\w+')
-MAIL = re.compile(r'[\w.+-]+@[\w-]+\.[a-z]{2,}', re.I)
+MAIL = re.compile(r'[\w.+-]+@[\w-]+(?:\.[\w-]+)*\.[a-z]{2,}', re.I)
 OK_MAIL = re.compile(r'@users\.noreply\.github\.com$', re.I)
 USER = os.environ.get('USERNAME') or os.environ.get('USER') or ''
 # the only compiled files a release holds: the loader, and the example scripts whose source lies beside them
