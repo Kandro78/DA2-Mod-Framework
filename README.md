@@ -9,7 +9,7 @@ down who changed what, and who won where two mods wanted the same thing.
 - Scripts are hooked before or after the game's own one, so nobody has to replace `module_core` any more.
 - Native mods (C or C++) get a small interface: [`src/da2mf.h`](src/da2mf.h).
 
-In development: there is no release yet.
+Download and install steps: [Nexus Mods](https://www.nexusmods.com/dragonage2/mods/4790) or the [releases](https://github.com/Kandro78/DA2-Mod-Framework/releases) here. Extract the zip into the game folder.
 
 ## Building
 
