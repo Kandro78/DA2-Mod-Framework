@@ -32,6 +32,15 @@ int wmain(int, wchar_t** v) {
     InitializeCriticalSection(&g_vfsLock);
     std::wstring over = g_game + L"\\packages\\core\\override", docs = root + L"\\docs\\packages\\core\\override";
     for (auto* s : {L"\\game", L"\\game\\packages", L"\\game\\packages\\core"}) CreateDirectoryW((root + s).c_str(), nullptr);
+    { // before the hooks, as in the game
+    std::wstring open = root + L"\\mods", shut = root + L"\\shut", acl = L"icacls \"" + shut + L"\" /deny *S-1-1-0:(OI)(CI)(WD,AD) >nul";
+    CreateDirectoryW(open.c_str(), nullptr); CreateDirectoryW(shut.c_str(), nullptr);
+    Check("the Mods folder is used, and nothing is left in it", Writable(open) == open && RemoveDirectoryW(open.c_str()));
+    _wsystem(acl.c_str());
+    std::wstring w = Writable(shut);
+    Check("a write-protected one: the temp folder", w != shut && EndsWith(w, L"DA2ModFramework") && GetFileAttributesW(w.c_str()) != INVALID_FILE_ATTRIBUTES);
+    RemoveDirectoryW(shut.c_str()); RemoveDirectoryW(w.c_str());
+    }
     Check("hooks in place", HookFiles());
     Check("other folders cause no merge", List(g_game).count(L"packages") && !g_merges);
     auto o = List(over);  // first of all: nobody has opened our files yet, so Windows may still have old sizes for them

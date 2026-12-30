@@ -2,6 +2,7 @@
 // No engine code and no hooks, so test\offline.cpp runs all of it without the game.
 #pragma once
 #include <algorithm>
+#include <list>
 #include <set>
 #include "gamefiles.h"
 #include "gda.h"
@@ -13,7 +14,11 @@
 
 struct Mod { std::wstring id, dir; std::string name, version, author; Json json; bool enabled = true; int problems = 0; std::vector<std::wstring> dlls; };
 struct Key { int mod; std::string id, action; Json label; uint32_t code; };  // mod -1: our own; code: 0x10000000 | DirectInput key
-struct Loose { std::wstring name, path; std::string owner; int mod = -1; };  // name in lower case; mod: index, -1 for an override folder
+// name in lower case; mod: index, -1 for an override folder; pack: the loose .erf it lies in, if any
+struct Loose {
+    std::wstring name, path; std::string owner; int mod = -1; const Erf* pack = nullptr;
+    bool Load(Bytes& b) const { return pack ? pack->Read(name, b) : ReadFileAll(path, b); }
+};
 
 struct Merger {
     std::wstring game, modsDir;           // install folder and its Mods
@@ -30,6 +35,7 @@ struct Merger {
         LoadMods();
         for (auto& r : overrides) List(r, L"", -1);
         for (size_t i = 0; i < mods.size(); i++) if (mods[i].enabled) List(mods[i].dir + L"\\override", L"", (int)i);
+        Packs();
         WholeFiles();
         Talk();
         Sheets();
@@ -39,10 +45,13 @@ struct Merger {
         archives.clear();
     }
     const Loose* Winner(const std::wstring& name) const { const Loose* w = nullptr; for (auto& l : loose) if (l.name == name) w = &l; return w; }
+    bool OnDisk(const std::wstring& name) const { return std::any_of(loose.begin(), loose.end(), [&](const Loose& l) { return l.name == name && l.mod < 0 && !l.pack; }); }  // in an override folder
 
 private:
     std::vector<std::wstring> skip;
-    std::vector<Loose> loose;
+    std::list<Loose> loose;  // a list, so that pointers to its entries stay good
+    struct Pack { Erf erf; std::string owner; int mod; };
+    std::list<Pack> packs;
     std::vector<std::unique_ptr<Erf>> archives;
     int opened = 0;
     struct Value { std::string owner, text; };
@@ -88,6 +97,27 @@ private:
         for (auto& d : dirs) List(root, sub + L"\\" + d, mod);
     }
 
+    // The game reads texts, tables and scripts from a loose .erf too; a loose file of the same name wins over it (in-game, 2026-12-30)
+    static bool Before(const Loose& a, const Loose& b) { return a.mod != b.mod ? a.mod < b.mod : a.pack && !b.pack; }
+    void Packs() {
+        for (auto& l : std::list<Loose>(loose)) if (EndsWith(l.name, L".erf")) {
+            packs.push_back({{}, l.owner, l.mod});
+            Erf& e = packs.back().erf;
+            if (!e.Open(l.path)) { packs.pop_back(); Say("NOTE " + l.owner + ": " + Utf8(l.name) + " is no archive the framework can read, what is in it is not merged"); continue; }
+            size_t named = 0, tables = 0;
+            for (auto& n : e.names) { loose.push_back({n, l.path, l.owner, l.mod, &e}); named += EndsWith(n, L".gda"); }
+            for (auto& x : e.entries) tables += x.second.type == 0x258CF505;  // "gda"
+            if (tables > named) Say("NOTE " + l.owner + ": " + Utf8(l.name) + " has " + std::to_string(tables - named) + " tables without a name, they are not merged");
+        }
+        loose.sort(Before);
+    }
+    void Unnamed(const std::wstring& name) {  // an archive need not store its names, so ask it for this one
+        for (auto& p : packs) if (p.erf.entries.count(NameHash(name)) && std::none_of(loose.begin(), loose.end(), [&](const Loose& l) { return l.pack == &p.erf && l.name == name; })) {
+            Loose l{name, p.erf.path, p.owner, p.mod, &p.erf};
+            loose.insert(std::upper_bound(loose.begin(), loose.end(), l, Before), l);
+        }
+    }
+
     // ---- the game's own files, newest first: patches, then data, then the areas' own archives
     void Archives(int stage) {
         for (; opened <= stage; opened++) {
@@ -119,7 +149,8 @@ private:
     bool Base(const std::wstring& name, Bytes& out, std::string& from) {
         auto f = files.find(name);
         if (f != files.end()) { out = f->second; from = "the merged file"; return true; }
-        if (const Loose* l = Winner(name)) if (ReadFileAll(l->path, out)) { from = l->owner; return true; }
+        Unnamed(name);
+        if (const Loose* l = Winner(name)) if (l->Load(out)) { from = l->owner; return true; }
         from = "the game";
         return Vanilla(name, out);
     }
@@ -182,7 +213,7 @@ private:
 
     void Lost(const Loose& winner, const Loose& l) {  // names the whole file that is not used, if it says something else
         Bytes a, b;
-        if (!ReadFileAll(winner.path, a) || !ReadFileAll(l.path, b) || a == b) return;
+        if (!winner.Load(a) || !l.Load(b) || a == b) return;
         conflicts++; Say("CONFLICT whole file " + Utf8(l.name) + ": " + winner.owner + " wins over " + l.owner);
     }
     void WholeFiles() {
@@ -190,17 +221,20 @@ private:
         for (auto& l : loose) {
             bool merged = EndsWith(l.name, L".gda") || EndsWith(l.name, L".tlk") && (StartsWith(l.name, L"core_") || StartsWith(l.name, L"campaign_base_"));  // by content, below
             auto s = seen.find(l.name);
-            if (s != seen.end() && !merged && (l.mod >= 0 || s->second->mod >= 0 || EndsWith(l.name, L".ncs"))) Lost(l, *s->second);
+            if (s != seen.end() && !merged && (l.mod >= 0 || s->second->mod >= 0 || s->second->pack || EndsWith(l.name, L".ncs"))) Lost(l, *s->second);
             seen[l.name] = &l;
         }
-        for (auto& s : seen) if (s.second->mod >= 0) {
+        for (auto& s : seen) if (s.second->mod >= 0 && !s.second->pack) {
             Bytes b;
-            if (ReadFileAll(s.second->path, b)) { files[s.first] = std::move(b); Say("FILE " + Utf8(s.first) + ": " + s.second->owner); }
+            if (s.second->Load(b)) { files[s.first] = std::move(b); Say("FILE " + Utf8(s.first) + ": " + s.second->owner); }
         }
-        // a .gda or a script that the game would find twice is served from one place, so the winner does not depend on the engine
-        for (auto& s : seen) if (EndsWith(s.first, L".ncs") && !files.count(s.first) && std::count_if(loose.begin(), loose.end(), [&](const Loose& l) { return l.name == s.first; }) > 1) {
+        // a script, or a file of an archive, that the game would find twice is served from one place, so the winner does not depend on the engine
+        for (auto& s : seen) if (!files.count(s.first)) {
+            int copies = 0;
+            bool packed = false;
+            for (auto& l : loose) if (l.name == s.first) { copies++; packed = packed || l.pack; }
             Bytes b;
-            if (ReadFileAll(s.second->path, b)) files[s.first] = std::move(b);
+            if (copies > 1 && (packed || EndsWith(s.first, L".ncs")) && s.second->Load(b)) files[s.first] = std::move(b);
         }
     }
 
@@ -269,15 +303,13 @@ private:
             Change c{&m, {}, Utf8(Low(Wide(e["locale"].str))), e["yield"].True(), e.line};
             if (TextFile(m, e, c.texts) && !c.texts.empty()) changes.push_back(std::move(c));
         });
-        std::vector<const Loose*> packs;
-        for (auto& l : loose) if (EndsWith(l.name, L".erf")) packs.push_back(&l);
         for (auto& lang : locales) {
             std::string loc = Utf8(lang.first);
             bool ours = std::any_of(changes.begin(), changes.end(), [&](const Change& c) { return c.locale.empty() || c.locale == loc; });
             size_t copies = 0;
             for (auto& p : lang.second) {
-                for (auto& l : loose) if (l.name == p.name) { Bytes b; Texts t; if (ReadFileAll(l.path, b) && TlkRead(b, t)) p.loose.push_back({l.owner, std::move(t)}); else { errors++; Say("ERROR " + l.owner + " is no talk table, ignored"); } }
-                for (auto* l : packs) { Erf e; Bytes b; Texts t; if (e.Open(l->path) && e.Read(p.name, b) && TlkRead(b, t)) p.loose.push_back({l->owner, std::move(t)}); }
+                Unnamed(p.name);
+                for (auto& l : loose) if (l.name == p.name) { Bytes b; Texts t; if (l.Load(b) && TlkRead(b, t)) p.loose.push_back({l.owner, std::move(t)}); else { errors++; Say("ERROR " + l.owner + " is no talk table, ignored"); } }
                 copies = (std::max)(copies, p.loose.size());
             }
             if (!ours && copies < 2) continue;
@@ -358,7 +390,7 @@ private:
             auto s = find(l.name);
             Table t;
             if (s == sheets.end()) { if (Winner(l.name) != &l) Lost(*Winner(l.name), l); continue; }  // a table the game doesn't merge: a whole file like any other
-            if (!ReadFileAll(l.path, b) || !GdaRead(b, t) || t.Col(kIdColumn) < 0) { errors++; Say("ERROR " + l.owner + ": " + Utf8(l.name) + " is no table, ignored"); continue; }
+            if (!l.Load(b) || !GdaRead(b, t) || t.Col(kIdColumn) < 0) { errors++; Say("ERROR " + l.owner + ": " + Utf8(l.name) + " is no table, ignored"); continue; }
             s->second.loose.push_back({&l, std::move(t)});
         }
         Each("tables", [&](Mod& m, const Json& e) {
@@ -415,7 +447,7 @@ private:
                     }
                 }
                 cells += changed;
-                Say("TABLE " + s.title + ": " + std::to_string(t.rows.size()) + " rows, " + std::to_string(changed) + " changed cells from " + l.first->owner + (l.first->mod < 0 ? "" : "\\" + Utf8(l.first->name)));
+                Say("TABLE " + s.title + ": " + std::to_string(t.rows.size()) + " rows, " + std::to_string(changed) + " changed cells from " + l.first->owner + (l.first->mod < 0 && !l.first->pack ? "" : "\\" + Utf8(l.first->name)));
             }
             if (strange) Say("NOTE table " + s.title + ": a loose table has columns the game's own doesn't have; they are left out");
             for (auto& e : s.edits) {

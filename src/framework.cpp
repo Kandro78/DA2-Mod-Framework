@@ -18,6 +18,7 @@
 static FILE* g_log;
 static CRITICAL_SECTION g_logLock;
 static wchar_t g_bin[MAX_PATH];
+static const char* g_logShown = "Mods\\DA2ModFramework.log";  // where the player finds it
 static void Log(const char* fmt, ...) {
     if (!g_log) return;
     SYSTEMTIME t; GetLocalTime(&t);
@@ -70,7 +71,7 @@ static BOOL CALLBACK MergeNow(PINIT_ONCE, PVOID, PVOID*) {
         static const uint8_t ready[] = "NCS V1.0B\0\0\0\x17\x1E\0\0\0\0\x08\x20\0\x20";  // void main() {}
         g_merger.files[L"mf_ready.ncs"] = Bytes(ready, ready + sizeof ready);  // ApiGameLoaded
         for (auto& l : g_merger.log) Log("%s", l.c_str());
-        for (auto& f : g_merger.files) if (!Serve(f.first, f.second, g_merger.Winner(f.first) && g_merger.Winner(f.first)->mod < 0)) { g_merger.errors++; Log("ERROR %s could not be written to Mods\\_cache", Utf8(f.first).c_str()); }
+        for (auto& f : g_merger.files) if (!Serve(f.first, f.second, g_merger.OnDisk(f.first))) { g_merger.errors++; Log("ERROR %s could not be written to the cache", Utf8(f.first).c_str()); }
         Log("merged %d files in %lu ms: %d texts, %d table cells, %d script hooks, %d other edits, %d conflicts, %d errors", (int)g_served.size(), GetTickCount() - t,
             g_merger.strings, g_merger.cells, g_merger.hooks, g_merger.edits, g_merger.conflicts, g_merger.errors);
         g_merger.files.clear();
@@ -173,10 +174,13 @@ BOOL WINAPI DllMain(HMODULE h, DWORD why, void*) {
     InitializeCriticalSection(&g_vfsLock); InitializeCriticalSection(&g_apiLock);
     g_game = g_bin; g_game.resize(g_game.find_last_of(L'\\'));
     std::wstring mods = g_game + L"\\Mods";
-    g_cache = mods + L"\\_cache";
     CreateDirectoryW(mods.c_str(), nullptr);
-    g_log = _wfsopen((mods + L"\\DA2ModFramework.log").c_str(), L"w", _SH_DENYWR);
+    std::wstring place = Writable(mods);
+    g_cache = place + L"\\_cache";
+    if (place != mods) g_logShown = "%TEMP%\\DA2ModFramework\\DA2ModFramework.log";
+    g_log = _wfsopen((place + L"\\DA2ModFramework.log").c_str(), L"w", _SH_DENYWR);
     Log("DA2 Mod Framework " MF_VERSION);
+    if (place != mods) Log("the Mods folder is write-protected: this log and the merged files are in %s", Utf8(place).c_str());
     if (!KnownExe()) return TRUE;
     FindLanguage(); ClearCache();
     g_merged = CreateEventW(nullptr, TRUE, FALSE, nullptr);

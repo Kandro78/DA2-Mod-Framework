@@ -1,5 +1,5 @@
 // The merged files, shown to the game as if they lay in its override folder. Nothing the player has is touched: the files are in
-// Mods\_cache, held open with delete-on-close, so Windows removes them when the game ends, however it ends.
+// Mods\_cache (in the temp folder if the game folder is write-protected), held open with delete-on-close, so Windows removes them when the game ends, however it ends.
 #pragma once
 #define API(r, n, ...) typedef r(WINAPI* n##_t)(__VA_ARGS__); static n##_t o##n;
 API(HANDLE, CreateFileW, LPCWSTR, DWORD, DWORD, LPSECURITY_ATTRIBUTES, DWORD, DWORD, HANDLE)
@@ -9,7 +9,7 @@ API(BOOL, FindClose, HANDLE)
 API(DWORD, GetFileAttributesW, LPCWSTR)
 API(BOOL, GetFileAttributesExW, LPCWSTR, GET_FILEEX_INFO_LEVELS, LPVOID)
 
-static std::wstring g_cache;                              // Mods\_cache
+static std::wstring g_cache;                              // <Writable>\_cache
 static std::map<std::wstring, std::wstring> g_served;     // lower-case name -> our copy
 static std::vector<std::wstring> g_listed;                // the ones no override folder has itself: added to the listing
 static std::vector<HANDLE> g_held;
@@ -103,6 +103,19 @@ static bool ReadShared(const std::wstring& path, Bytes& out) {
 static DWORD WINAPI hGetFileAttributesW(LPCWSTR p) { const std::wstring* v = Served(p); return oGetFileAttributesW(v ? v->c_str() : p); }
 static BOOL WINAPI hGetFileAttributesExW(LPCWSTR p, GET_FILEEX_INFO_LEVELS i, LPVOID d) { const std::wstring* v = Served(p); return oGetFileAttributesExW(v ? v->c_str() : p, i, d); }
 
+// Where the log and the cache go: the Mods folder, or one in the temp folder if nothing can be written there
+static std::wstring Writable(const std::wstring& mods) {
+    std::wstring dir = mods + L"\\_cache";
+    CreateDirectoryW(dir.c_str(), nullptr);
+    HANDLE h = CreateFileW((dir + L"\\try").c_str(), GENERIC_WRITE | DELETE, 0, nullptr, CREATE_ALWAYS, FILE_FLAG_DELETE_ON_CLOSE, nullptr);
+    if (h != INVALID_HANDLE_VALUE) CloseHandle(h);
+    RemoveDirectoryW(dir.c_str());
+    wchar_t t[MAX_PATH + 1];
+    if (h != INVALID_HANDLE_VALUE || !GetTempPathW(MAX_PATH, t)) return mods;
+    dir = std::wstring(t) + L"DA2ModFramework";
+    CreateDirectoryW(dir.c_str(), nullptr);
+    return dir;
+}
 static void ClearCache() {  // left over from a run that lost its power
     WIN32_FIND_DATAW d;
     HANDLE h = FindFirstFileW((g_cache + L"\\*").c_str(), &d);

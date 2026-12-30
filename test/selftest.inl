@@ -32,7 +32,7 @@ static void TestFrame(IDXGISwapChain* sc) {
 }
 struct Step { DWORD wait; void (*act)(); const char* shot; };
 static const Step kSteps[] = {
-    {8000, [] { ApiRunScript("mft_check", ""); }, nullptr},
+    {8000, [] { ApiRunScript("mft_check", ""); ApiRunScript("mft_pack", ""); }, nullptr},
     {1000, [] { Press("MF_ShowModList"); }, "list_en"},
     {700, [] { g_lang = 1; }, "list_de"}, {700, [] { g_lang = 2; }, "list_fr"}, {700, [] { g_lang = 3; }, "list_es"},
     {700, [] { g_lang = 4; }, "list_it"}, {700, [] { g_lang = 5; }, "list_pl"}, {700, [] { g_lang = 6; }, "list_ru"},
@@ -42,6 +42,7 @@ static const Step kSteps[] = {
     {3000, [] { KbMsg("GameModeController.InvokeCallbackMessage OptionsMenu SceneManager.PlayScene KeyMapping"); }, nullptr},
     {3000, [] { KbMsg("GameModeController.InvokeCallbackMessage OptionsMenu _root.KeyMapping_grp_mc.KeyBindings_mc.SetScrollPercentage 1"); }, "keys"},
     {2500, [] {
+        Log("MFTEST log at %s", g_logShown);
         Log("MFTEST key name '%s'", g_keyName);
         Log("MFTEST list %s, errors %d", g_show ? "open" : "closed", g_merger.errors);
         Log("MFTEST done");

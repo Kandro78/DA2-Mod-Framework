@@ -2,7 +2,7 @@
 
 A mod is a folder in `Dragon Age II\Mods` with a `mod.json` in it. `Examples\ModA` and `Examples\ModB` are complete; copy one into
 `Mods` and change it. After each start of the game, read `Mods\DA2ModFramework.log`: it lists every mod, every change, every
-conflict and every mistake with its line in `mod.json`.
+conflict and every mistake with its line in `mod.json`. If the game folder is write-protected, the log is in `%TEMP%\DA2ModFramework`.
 
 ```json
 {
@@ -21,6 +21,9 @@ front (`-MyMod`) switches a mod off. "The same thing" is one string, one table c
 
 Files that lie loose in `packages\core\override`, in the game folder or in Documents, count too: their texts and tables are compared
 with the game's own, and only what they really change is taken over. They load before all mods in `Mods`.
+
+An `.erf` archive in an override folder counts the same way, file by file; a loose file of the same name beside it wins. The archive
+should store its file names: without them a table in it cannot be found, and the log says so.
 
 ## Text
 

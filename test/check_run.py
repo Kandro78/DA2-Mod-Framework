@@ -1,4 +1,4 @@
-"""Judges a run of test/game.ps1. Usage: py test/check_run.py <out folder> five|conflict|plain (no other mod, no override folder in the game directory)"""
+"""Judges a run of test/game.ps1. Usage: py test/check_run.py <out folder> five|conflict|plain (no other mod, no override folder in the game directory)|protected (Mods cannot be written to)|pack (texts, a table and a script in a loose .erf)"""
 import os, re, sys
 out, kind = sys.argv[1:3]
 log = open(os.path.join(out, 'DA2ModFramework.log'), encoding='utf-8', errors='replace').read()
@@ -45,6 +45,15 @@ if kind == 'five':
     for name, f, p in ('Cheat Menu', 'DA2CheatMenu.log', r'\bF8\b|overlay|ready'), ('Wave Overhaul', 'DA2WaveOverhaul.log', r'\S'):
         path = os.path.join(out, f)
         has(name + ' ran', p, open(path, encoding='utf-8', errors='replace').read() if os.path.exists(path) else '')
+elif kind == 'protected':
+    has('it says so', r'the Mods folder is write-protected')
+    has('the list names the place of the log', r'MFTEST log at %TEMP%')
+    check('no merged file is left in the temp folder', not re.search(r'_cache.', open(os.path.join(out, 'temp.txt'), encoding='utf-8', errors='replace').read()))
+elif kind == 'pack':
+    has('text of the pack', r'heard .*: pack text Berserk \(pack\)')
+    has('table row of the pack', r'heard .*: pack cost +77\.0+$')
+    has('the conflict with the pack is named', r'CONFLICT table Abilities row 101010 column Cost: ModA "5" wins over override.Pack.mft\.erf "7"')
+    has('script of the pack', r'heard .*: pack script')
 elif kind == 'conflict':
     has('conflict named with its winner', r'CONFLICT .*(ZConflict)')
 print('failed:', fails)

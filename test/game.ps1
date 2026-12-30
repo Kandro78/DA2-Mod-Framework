@@ -4,7 +4,7 @@
 # The user's installed mods (every file in bin_ship\override that is not in this list of the game's own) step aside for the
 # run; afterwards bin_ship, the override folder and Mods must be hash-equal, as Characters and Settings (run-probe checks those).
 param([Parameter(Mandatory)][string[]]$Tree, [Parameter(Mandatory)][string]$Stage, [Parameter(Mandatory)][string]$Out, [string[]]$Collect = @(),
-      [string]$Save = 'Marian\Saves\Slot_1\HightownNight.das', [int]$TimeoutSec = 240, [int]$WaitMin = 240, [string]$IniSet = '', [switch]$NoOverride)  # NoOverride: the game directory has no override folder, as after a fresh install
+      [string]$Save = 'Marian\Saves\Slot_1\HightownNight.das', [int]$TimeoutSec = 240, [int]$WaitMin = 240, [string]$IniSet = '', [switch]$NoOverride, [switch]$Protect)  # NoOverride: the game directory has no override folder, as after a fresh install. Protect: nothing can be created in Mods
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot; $mods = Split-Path $root  # the test tools of the other mods lie beside this repository
 $cp = "$mods\DA2 Community Patch"
@@ -40,9 +40,12 @@ try {
         if ($NoOverride) { Remove-Item "$game\packages\core\override" }  # empty now; without -Recurse it cannot take anything along
         $clean = Get-State
         foreach ($t in $Tree) { Copy-Item "$t\*" $game -Recurse -Force }
+        if ($Protect) { icacls "$game\Mods" /deny '*S-1-1-0:(OI)(CI)(WD,AD)' | Out-Null; if ($LASTEXITCODE) { throw 'icacls failed' }  # goes with the folder
+            $temps = $env:TEMP, [Environment]::GetEnvironmentVariable('TEMP', 'User') | Select-Object -Unique | ForEach-Object { "$_\DA2ModFramework" } }
         $env:DA2_INI_SET = "LastPlayedGame=$user\Characters\$Save" + $(if ($IniSet) { ";$IniSet" })
         & "$cp\test\probe\run-hidden-ea.ps1" -Stage $Stage -Log "$Out\run.log" -TimeoutSec $TimeoutSec | Out-Null
         foreach ($c in $Collect) { Get-Item "$game\$c" -ErrorAction SilentlyContinue | Copy-Item -Destination $Out -Recurse -Force }
+        if ($Protect) { foreach ($t in $temps) { if (Test-Path $t) { Get-ChildItem $t -Recurse | ForEach-Object FullName | Set-Content "$Out\temp.txt"; Copy-Item "$t\DA2ModFramework.log" $Out; Remove-Item $t -Recurse } } }
         # what is left of the run itself, before the clean-up: the framework must have removed its cache
         (Get-State).Keys | Where-Object { -not $clean.Contains($_) } | Set-Content "$Out\left.txt"
     }

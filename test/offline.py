@@ -152,6 +152,38 @@ def t_merge():
     check(run('merge', GAME, mods, out, over)[1].rsplit('\n', 2)[0] == log.rsplit('\n', 2)[0], 'the same result twice')
 
 
+def t_pack():
+    """what lies in a loose .erf is merged like loose files, and a loose file wins over it"""
+    import make_pack
+    mods, over = fresh('PackMods'), fresh('pack_over')
+    for m in 'ModA', 'ModB':
+        shutil.copytree(os.path.join(ROOT, 'Examples', m), os.path.join(mods, m))
+    theirs = rd(os.path.join(os.path.dirname(ROOT), 'DA2 Community Patch', 'build', 'release', 'override', 'module_core.ncs'))
+    inside = {**make_pack.files(b'in the pack'), 'module_core.ncs': theirs}
+    with open(os.path.join(over, 'mft_pack.ncs'), 'wb') as f:
+        f.write(b'loose')
+    for named in True, False:
+        with open(os.path.join(over, 'z.erf'), 'wb') as f:
+            f.write(make_pack.erf(inside, named))
+        out = fresh('pack_o')
+        rc, log = run('merge', GAME, mods, out, over)
+        core = dict(tlk.strings(rd(os.path.join(out, 'core_en-us.tlk'))))
+        cols, rows = gda.load(rd(os.path.join(out, 'abi_aa_mf.gda')))
+        cost = [c[0] for c in cols].index(gda.colhash('Cost'))
+        got = {r[0]: r[cost] for r in rows}
+        how = 'pack with names' if named else 'pack without names'
+        check((core[379934], core[379935]) == ('Shield Bash (Mod A)', 'Berserk (pack)'), how + ': its text and the mods\' own')
+        m = rd(os.path.join(out, 'module_core.ncs'))
+        check(b'moda_module.ncs' in m and theirs[60:] in m, how + ': the hook goes around its script')
+        if named:
+            check(got == {101010: 5.0, 101020: 77.0} and not gda.load(rd(os.path.join(out, 'abi_zz_pack.gda')))[1], how + ': its table rows are merged')
+            check('CONFLICT table Abilities row 101010 column Cost: ModA "5" wins over override\\z.erf "7"' in log, how + ': the conflict is named')
+            check(rd(os.path.join(out, 'mft_pack.ncs')) == b'loose' and 'CONFLICT whole file mft_pack.ncs: override\\mft_pack.ncs wins over override\\z.erf' in log, how + ': a loose file wins')
+        else:
+            check('z.erf has 1 tables without a name' in log and got == {101010: 5.0}, how + ': the log says what is not merged')
+        check(rc == 0 and ' 0 errors' in log and 'z.erf' not in os.listdir(out), how + ': no error')
+
+
 def t_broken():
     """broken input: every mistake is named, nothing crashes"""
     mods = fresh('Broken')
@@ -243,10 +275,10 @@ def t_files():
     d = fresh('files'); os.makedirs(d, exist_ok=True)
     r = subprocess.run([os.path.join(ROOT, 'build', 'vfs.exe'), d], capture_output=True, text=True)
     print(r.stdout, end='')
-    check(r.returncode == 0 and r.stdout.count('PASS') == 12 and not os.listdir(os.path.join(d, 'game', '_cache')), 'file hooks, and nothing is left in the cache after a crash')
+    check(r.returncode == 0 and r.stdout.count('PASS') == 14 and not os.listdir(os.path.join(d, 'game', '_cache')), 'file hooks, and nothing is left in the cache after a crash')
 
 
-PARTS = ['files', 'movie', 'tables', 'gff', 'text', 'scripts', 'merge', 'broken']
+PARTS = ['files', 'movie', 'tables', 'gff', 'text', 'scripts', 'merge', 'pack', 'broken']
 if len(sys.argv) > 1:
     for part in sys.argv[1:]:
         globals()['t_' + part]()
