@@ -20,7 +20,9 @@ cd /d "%~dp0..\test"
 for %%t in (offline vfs) do cl /nologo /O2 /MT /EHsc /W3 /utf-8 /std:c++17 /DNOMINMAX /DUNICODE /D_UNICODE /Fo..\build\%%t.obj /Fe..\build\%%t.exe %%t.cpp user32.lib || exit /b 1
 cl /nologo /LD /O2 /MT /W3 /EHsc /Fo..\build\plugin.obj /Fe..\build\mftest.dll plugin\plugin.cpp
 "@
-    exit (Start-Process cmd.exe "/c `"`"$root\build\tests.cmd`" `"$vars`"`"" -NoNewWindow -Wait -PassThru).ExitCode
+    # not -Wait: that also waits for the compiler's telemetry process, which may stay for minutes
+    $p = Start-Process cmd.exe "/c `"`"$root\build\tests.cmd`" `"$vars`"`"" -NoNewWindow -PassThru; $null = $p.Handle; $p.WaitForExit()
+    exit $p.ExitCode
 }
 $jobs = foreach ($b in @{ Name = 'release'; Def = '/DNDEBUG' }, @{ Name = 'selftest'; Def = '/DMF_SELFTEST /I..\test' }) {
     $out = "$root\build\$($b.Name)"; New-Item -ItemType Directory -Force "$out\obj" | Out-Null

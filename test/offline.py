@@ -170,13 +170,15 @@ def t_pack():
         core = dict(tlk.strings(rd(os.path.join(out, 'core_en-us.tlk'))))
         cols, rows = gda.load(rd(os.path.join(out, 'abi_aa_mf.gda')))
         cost = [c[0] for c in cols].index(gda.colhash('Cost'))
-        got = {r[0]: r[cost] for r in rows}
+        patched = make_pack.abilities(r'\packages\core\patch\patch.erf', 'abi_patch.gda')[1][0]
+        got = {r[0]: r[cost] for r in rows if r[0] != patched[0]}
         how = 'pack with names' if named else 'pack without names'
         check((core[379934], core[379935]) == ('Shield Bash (Mod A)', 'Berserk (pack)'), how + ': its text and the mods\' own')
         m = rd(os.path.join(out, 'module_core.ncs'))
         check(b'moda_module.ncs' in m and theirs[60:] in m, how + ': the hook goes around its script')
         if named:
             check(got == {101010: 5.0, 101020: 77.0} and not gda.load(rd(os.path.join(out, 'abi_zz_pack.gda')))[1], how + ': its table rows are merged')
+            check([r for r in rows if r[0] == patched[0]] == [patched] and '3 rows, 2 changed cells' in log, how + ': a row from before BioWare\'s patch does not undo it')
             check('CONFLICT table Abilities row 101010 column Cost: ModA "5" wins over override\\z.erf "7"' in log, how + ': the conflict is named')
             check(rd(os.path.join(out, 'mft_pack.ncs')) == b'loose' and 'CONFLICT whole file mft_pack.ncs: override\\mft_pack.ncs wins over override\\z.erf' in log, how + ': a loose file wins')
         else:

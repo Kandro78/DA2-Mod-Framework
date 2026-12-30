@@ -27,11 +27,12 @@ static uint32_t ColumnHash(const std::wstring& name) {
 static bool GdaRead(const Bytes& b, Table& t) {
     if (b.size() < 84 || memcmp(b.data(), "GFF V4.0PC  G2DAV0.2", 20) || Get<uint32_t>(b, 20) != 3) return false;
     uint32_t data = Get<uint32_t>(b, 24), fields = Get<uint32_t>(b, 64), at = Get<uint32_t>(b, 68), size = Get<uint32_t>(b, 72);
+    uint32_t step = Get<uint32_t>(b, 56);  // 8 in the game's own tables, 5 in those of the common modding tools
     size_t cols = (size_t)data + Get<uint32_t>(b, data);
     uint32_t rowsAt = Get<uint32_t>(b, (size_t)data + 4), n = Get<uint32_t>(b, cols);
-    if (n != fields || cols + 4 + (uint64_t)n * 8 > b.size() || at + (uint64_t)n * 12 > b.size()) return false;
+    if (n != fields || step < 5 || step > 64 || cols + 4 + (uint64_t)n * step > b.size() || at + (uint64_t)n * 12 > b.size()) return false;
     for (uint32_t i = 0; i < n; i++) {
-        Column c{Get<uint32_t>(b, cols + 4 + 8 * i), Get<uint8_t>(b, cols + 8 + 8 * i), Get<uint32_t>(b, at + 12 * i + 4), Get<uint32_t>(b, at + 12 * i + 8)};
+        Column c{Get<uint32_t>(b, cols + 4 + (size_t)step * i), Get<uint8_t>(b, cols + 8 + (size_t)step * i), Get<uint32_t>(b, at + 12 * i + 4), Get<uint32_t>(b, at + 12 * i + 8)};
         if (c.type != 5 && c.type != 8 && c.type != 0 && c.type != 14) return false;
         if (c.at + (c.type ? 4 : 1) > size) return false;
         t.cols.push_back(c);

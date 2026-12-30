@@ -24,14 +24,30 @@ def erf(files, named=True):
     return 'ERF V3.0'.encode('utf-16-le') + struct.pack('<4I', len(names), len(files), 0, 0) + bytes(16) + names + toc + data
 
 
+def tight(b):
+    """The column list as the common modding tools write it: 5 bytes per entry, not 8"""
+    b = bytearray(b)
+    n, data = struct.unpack_from('<I', b, 64)[0], struct.unpack_from('<I', b, 24)[0]
+    at = data + struct.unpack_from('<I', b, data)[0] + 4
+    old = bytes(b[at:at + 8 * n])
+    b[at:at + 8 * n] = b''.join(old[8 * i:8 * i + 5] for i in range(n)).ljust(8 * n, b'\xff')
+    struct.pack_into('<I', b, 56, 5)
+    return bytes(b)
+
+
+def abilities(archive, name):
+    d, flags, es = extract.entries(GAME + archive)
+    return next(gda.load(extract.data(d, flags, o, c, u)) for _, h, o, c, u in es if h == fnv1_64(name))
+
+
 def files(script):
     with open(GAME + r'\packages\core\data\talktables\core_en-us.tlk', 'rb') as f:
         texts = [(i, 'Berserk (pack)' if i == 379935 else t) for i, t in tlk.strings(f.read())]
-    d, flags, es = extract.entries(GAME + r'\packages\core\data\2da.rim')
-    cols, rows = next(gda.load(extract.data(d, flags, o, c, u)) for _, h, o, c, u in es if h == fnv1_64('abi_base.gda'))
+    cols, rows = abilities(r'\packages\core\data\2da.rim', 'abi_base.gda')
+    old = abilities(r'\packages\core\patch\patch.erf', 'abi_patch.gda')[1][0][0]  # a row BioWare patched, in its old form
     cost = [c[0] for c in cols].index(gda.colhash('Cost'))
-    mine = [[7.0 if i == cost and r[0] == 101010 else 77.0 if i == cost else v for i, v in enumerate(r)] for r in rows if r[0] in (101010, 101020)]
-    return {'core_en-us.tlk': tlk.write(texts), 'abi_zz_pack.gda': gda.dump(cols, mine), 'mft_pack.ncs': script}
+    mine = [[7.0 if i == cost and r[0] == 101010 else 77.0 if i == cost else v for i, v in enumerate(r)] for r in rows if r[0] in (101010, 101020)] + [r for r in rows if r[0] == old]
+    return {'core_en-us.tlk': tlk.write(texts), 'abi_zz_pack.gda': tight(gda.dump(cols, mine)), 'mft_pack.ncs': script}
 
 
 if __name__ == '__main__':

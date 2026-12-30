@@ -1,4 +1,4 @@
-"""Judges a run of test/game.ps1. Usage: py test/check_run.py <out folder> five|conflict|plain (no other mod, no override folder in the game directory)|protected (Mods cannot be written to)|pack (texts, a table and a script in a loose .erf)"""
+"""Judges a run of test/game.ps1. Usage: py test/check_run.py <out folder> five|conflict|plain (no other mod, no override folder in the game directory)|protected (Mods cannot be written to)|pack (texts, a table and a script in a loose .erf)|real"""
 import os, re, sys
 out, kind = sys.argv[1:3]
 log = open(os.path.join(out, 'DA2ModFramework.log'), encoding='utf-8', errors='replace').read()
@@ -54,6 +54,9 @@ elif kind == 'pack':
     has('table row of the pack', r'heard .*: pack cost +77\.0+$')
     has('the conflict with the pack is named', r'CONFLICT table Abilities row 101010 column Cost: ModA "5" wins over override.Pack.mft\.erf "7"')
     has('script of the pack', r'heard .*: pack script')
+elif kind == 'real':  # mods of other authors from Nexus, not in this repository: 4664 (in an .erf), 4547 and others
+    has('No Talent Requirements: a base game row', r'heard .*: points 0 ')
+    has('Haste and Barrier Fix', r'heard .*: haste 1$')
 elif kind == 'conflict':
     has('conflict named with its winner', r'CONFLICT .*(ZConflict)')
 print('failed:', fails)

@@ -424,6 +424,7 @@ private:
             };
             if (rim) for (auto& n : rim->names) if (EndsWith(n, L".gda") && StartsWith(n, prefix)) take(n);
             if (vanilla.empty() && cols.empty()) { if (s.loose.empty()) { for (auto& e : s.edits) Error(*e.first, e.second->line, "the game has no table for " + s.title); continue; } cols = s.loose[0].second.cols; }
+            std::map<uint32_t, Row> plain = vanilla;
             // BioWare's own patch tables have no name in the archive; these two spellings are the ones it uses
             for (auto* tail : {L"patch.gda", L"_patch.gda"}) { Bytes p; Archives(0); std::wstring n = prefix + tail; for (auto& a : archives) if (a->entries.count(NameHash(n))) { take(n); break; } }
             std::map<uint32_t, std::string> names;
@@ -438,10 +439,11 @@ private:
                 for (auto& r : t.rows) {
                     uint32_t id = r[t.Col(kIdColumn)].bits;
                     Row in = remap(t, r);
-                    auto v = vanilla.find(id);
+                    auto v = vanilla.find(id), o = plain.find(id);
                     Row& to = now.emplace(id, v == vanilla.end() ? in : v->second).first->second;
                     for (size_t c = 0; c < cols.size(); c++) {
                         if ((int)c == idc || t.Col(cols[c].hash) < 0 || v != vanilla.end() && v->second[c] == in[c]) continue;
+                        if (o != plain.end() && o->second[c] == in[c]) continue;  // copied from the table without BioWare's patch: no change, as with texts
                         Claim(cell(id, c), l.first->owner, CellText(in[c], cols[c].type));
                         to[c] = in[c]; changed++;
                     }
