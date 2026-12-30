@@ -30,6 +30,10 @@ static void TestFrame(IDXGISwapChain* sc) {
     ctx->Release(); dev->Release(); back->Release();
     *g_shot = 0;
 }
+static void Done() {
+    Log("MFTEST done");
+    wchar_t p[MAX_PATH]; swprintf_s(p, L"%ls\\DA2TestDone.txt", g_bin); if (FILE* f = _wfsopen(p, L"w", _SH_DENYNO)) fclose(f);
+}
 struct Step { DWORD wait; void (*act)(); const char* shot; };
 static const Step kSteps[] = {
     {8000, [] { ApiRunScript("mft_check", ""); ApiRunScript("mft_pack", ""); }, nullptr},
@@ -45,12 +49,37 @@ static const Step kSteps[] = {
         Log("MFTEST log at %s", g_logShown);
         Log("MFTEST key name '%s'", g_keyName);
         Log("MFTEST list %s, errors %d", g_show ? "open" : "closed", g_merger.errors);
-        Log("MFTEST done");
-        wchar_t p[MAX_PATH]; swprintf_s(p, L"%ls\\DA2TestDone.txt", g_bin); if (FILE* f = _wfsopen(p, L"w", _SH_DENYNO)) fclose(f); }, nullptr},
+        Done(); }, nullptr},
 };
+// A play-through from bin_ship\MFTEST_steps.txt takes the place of the list above: "<wait ms> run <script> [args]",
+// "<wait ms> gui <message of a menu button>", "<wait ms> key <action>" or "<wait ms> shot <name>" per line.
+static bool Play(DWORD now) {
+    struct Line { DWORD wait; std::string kind, text; };
+    static std::vector<Line> lines; static bool read; static size_t at; static DWORD since;
+    if (!read) {
+        read = true;
+        wchar_t p[MAX_PATH]; swprintf_s(p, L"%ls\\MFTEST_steps.txt", g_bin);
+        char b[500], kind[8]; int w, n;
+        if (FILE* f = _wfsopen(p, L"r", _SH_DENYNO)) { while (fgets(b, sizeof b, f)) { n = 0; if (sscanf_s(b, "%d %7s %n", &w, kind, 8, &n) == 2 && n) { b[strcspn(b, "\r\n")] = 0; lines.push_back({(DWORD)w, kind, b + n}); } } fclose(f); }
+    }
+    if (lines.empty()) return false;
+    if (at >= lines.size() || !ApiGameLoaded()) { since = 0; return true; }
+    if (!since) since = now;
+    if (now - since < lines[at].wait || *g_shot) return true;
+    Line& l = lines[at++]; since = now;
+    Log("MFTEST %s %s", l.kind.c_str(), l.text.c_str());
+    size_t cut = l.text.find(' ');
+    if (l.kind == "shot") strcpy_s(g_shot, l.text.c_str());
+    else if (l.kind == "gui") KbMsg(l.text.c_str());
+    else if (l.kind == "key") Press(l.text.c_str());  // the pictures need the hook that the first MF_ShowModList sets
+    else if (!ApiRunScript(l.text.substr(0, cut).c_str(), cut == l.text.npos ? "" : l.text.c_str() + cut + 1)) Log("MFTEST FAIL not run: %s", l.text.c_str());
+    if (at == lines.size()) Done();
+    return true;
+}
 static void TestTick() {
     static size_t at; static DWORD since, shotAt; static const char* shot;
     DWORD now = GetTickCount();
+    if (Play(now)) return;
     if (shot && now >= shotAt) { strcpy_s(g_shot, shot); shot = nullptr; }  // the act shows a few frames later
     if (at >= _countof(kSteps) || !ApiGameLoaded()) { since = 0; return; }
     if (!since) since = now;
