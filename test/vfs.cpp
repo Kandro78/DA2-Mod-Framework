@@ -31,11 +31,16 @@ int wmain(int, wchar_t** v) {
     std::wstring root = v[1]; g_game = root + L"\\game"; g_cache = g_game + L"\\_cache";
     InitializeCriticalSection(&g_vfsLock);
     std::wstring over = g_game + L"\\packages\\core\\override", docs = root + L"\\docs\\packages\\core\\override";
-    for (auto* s : {L"\\game", L"\\game\\packages", L"\\game\\packages\\core", L"\\game\\packages\\core\\override", L"\\game\\packages\\core\\override\\sub", L"\\docs", L"\\docs\\packages", L"\\docs\\packages\\core", L"\\docs\\packages\\core\\override"}) CreateDirectoryW((root + s).c_str(), nullptr);
-    Make(over + L"\\a.txt", 3); Make(over + L"\\sub\\both.tlk", 50); Make(docs + L"\\both.tlk", 60);
+    for (auto* s : {L"\\game", L"\\game\\packages", L"\\game\\packages\\core"}) CreateDirectoryW((root + s).c_str(), nullptr);
     Check("hooks in place", HookFiles());
     Check("other folders cause no merge", List(g_game).count(L"packages") && !g_merges);
-    auto o = List(over), s = List(over + L"\\sub"), d = List(docs);
+    auto o = List(over);  // first of all: nobody has opened our files yet, so Windows may still have old sizes for them
+    Check("no override folder: it is created, and ours is listed with its size", o[L"new.ncs"] == std::make_pair(1, (DWORD)7) && [&] { Own own; return GetFileAttributesW(over.c_str()) != INVALID_FILE_ATTRIBUTES; }());
+    { Own own;
+    for (auto* s : {L"\\game", L"\\game\\packages", L"\\game\\packages\\core", L"\\game\\packages\\core\\override", L"\\game\\packages\\core\\override\\sub", L"\\docs", L"\\docs\\packages", L"\\docs\\packages\\core", L"\\docs\\packages\\core\\override"}) CreateDirectoryW((root + s).c_str(), nullptr);
+    Make(over + L"\\a.txt", 3); Make(over + L"\\sub\\both.tlk", 50); Make(docs + L"\\both.tlk", 60);
+    }
+    o = List(over); auto s = List(over + L"\\sub"), d = List(docs);
     Check("ours is listed once, with its size", o[L"new.ncs"] == std::make_pair(1, (DWORD)7));
     Check("other files stay as they are", o[L"a.txt"] == std::make_pair(1, (DWORD)3) && Read(over + L"\\a.txt") == "OOO");
     Check("a replaced file is listed with the size of ours, in every folder", s[L"both.tlk"] == std::make_pair(1, (DWORD)10) && d[L"both.tlk"] == std::make_pair(1, (DWORD)10));

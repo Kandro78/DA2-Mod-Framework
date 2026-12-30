@@ -60,7 +60,7 @@ static HANDLE WINAPI hFindFirstFileW(LPCWSTR p, LPWIN32_FIND_DATAW d) {
     HANDLE h = oFindFirstFileW(p, d);
     // the folder in the game's own directory gets ours; the one in Documents is left alone, or the game would see them twice
     bool ours = !g_listed.empty() && (!l.compare(rest, l.npos, L"\\*") || !l.compare(rest, l.npos, L"\\*.*")) && StartsWith(l, Low(g_game));
-    if (h == INVALID_HANDLE_VALUE) return ours ? oFindFirstFileW((g_cache + L"\\*").c_str(), d) : h;  // no override folder at all
+    if (h == INVALID_HANDLE_VALUE) return h;
     Replaced(d);
     EnterCriticalSection(&g_vfsLock); g_finds[h] = ours ? 0 : kNoExtras; LeaveCriticalSection(&g_vfsLock);
     return h;
@@ -120,7 +120,11 @@ static bool Serve(const std::wstring& name, const Bytes& b, bool listed) {
     if (!WriteFile(h, b.data(), (DWORD)b.size(), &n, nullptr) || n != b.size()) { CloseHandle(h); return false; }
     g_held.push_back(h);
     g_served[name] = path;
-    if (!listed) g_listed.push_back(name);
+    if (listed) return true;
+    g_listed.push_back(name);
+    // The game watches this folder for changes and crashes at the start if it is listed but not there (a fresh install has none)
+    std::wstring over = g_game + L"\\packages\\core\\override";
+    if (!CreateDirectoryW(over.c_str(), nullptr) && GetLastError() != ERROR_ALREADY_EXISTS && g_listed.size() == 1) Log("ERROR the folder packages\\core\\override is missing and cannot be created (error %lu): new files of mods stay unseen", GetLastError());
     return true;
 }
 // CreateFileW last: until it is in place nothing is merged, and the other hooks pass everything on

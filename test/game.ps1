@@ -4,7 +4,7 @@
 # The user's installed mods (every file in bin_ship\override that is not in this list of the game's own) step aside for the
 # run; afterwards bin_ship, the override folder and Mods must be hash-equal, as Characters and Settings (run-probe checks those).
 param([Parameter(Mandatory)][string[]]$Tree, [Parameter(Mandatory)][string]$Stage, [Parameter(Mandatory)][string]$Out, [string[]]$Collect = @(),
-      [string]$Save = 'Marian\Saves\Slot_1\HightownNight.das', [int]$TimeoutSec = 240, [int]$WaitMin = 240, [string]$IniSet = '')
+      [string]$Save = 'Marian\Saves\Slot_1\HightownNight.das', [int]$TimeoutSec = 240, [int]$WaitMin = 240, [string]$IniSet = '', [switch]$NoOverride)  # NoOverride: the game directory has no override folder, as after a fresh install
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot; $mods = Split-Path $root  # the test tools of the other mods lie beside this repository
 $cp = "$mods\DA2 Community Patch"
@@ -37,6 +37,7 @@ try {
         foreach ($f in Get-ChildItem "$game\bin_ship" -Force | Where-Object Name -notin $own) { Move-Item -LiteralPath $f.FullName "$away\bin_ship"; $moved += , @("$away\bin_ship\$($f.Name)", $f.FullName) }
         foreach ($f in Get-ChildItem "$game\packages\core\override" -Force) { Move-Item -LiteralPath $f.FullName "$away\override"; $moved += , @("$away\override\$($f.Name)", $f.FullName) }
         if (Test-Path "$game\Mods") { Move-Item "$game\Mods" "$away\Mods"; $moved += , @("$away\Mods", "$game\Mods") }
+        if ($NoOverride) { Remove-Item "$game\packages\core\override" }  # empty now; without -Recurse it cannot take anything along
         $clean = Get-State
         foreach ($t in $Tree) { Copy-Item "$t\*" $game -Recurse -Force }
         $env:DA2_INI_SET = "LastPlayedGame=$user\Characters\$Save" + $(if ($IniSet) { ";$IniSet" })
@@ -52,6 +53,7 @@ try {
                 if (-not $clean.Contains($_.FullName.Substring($game.Length + 1))) { Remove-Item -LiteralPath $_.FullName -Recurse -Force } } } }
             if (Test-Path "$game\Mods") { Remove-Item "$game\Mods" -Recurse -Force }
         }
+        New-Item -ItemType Directory -Force "$game\packages\core\override" | Out-Null
         foreach ($m in $moved) { Move-Item -LiteralPath $m[0] $m[1] }
         Get-ChildItem $away -Recurse -Directory | Sort-Object { -$_.FullName.Length } | Remove-Item; Remove-Item $away
     }

@@ -243,7 +243,7 @@ def t_files():
     d = fresh('files'); os.makedirs(d, exist_ok=True)
     r = subprocess.run([os.path.join(ROOT, 'build', 'vfs.exe'), d], capture_output=True, text=True)
     print(r.stdout, end='')
-    check(r.returncode == 0 and r.stdout.count('PASS') == 11 and not os.listdir(os.path.join(d, 'game', '_cache')), 'file hooks, and nothing is left in the cache after a crash')
+    check(r.returncode == 0 and r.stdout.count('PASS') == 12 and not os.listdir(os.path.join(d, 'game', '_cache')), 'file hooks, and nothing is left in the cache after a crash')
 
 
 PARTS = ['files', 'movie', 'tables', 'gff', 'text', 'scripts', 'merge', 'broken']

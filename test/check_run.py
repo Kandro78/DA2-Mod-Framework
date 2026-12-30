@@ -1,4 +1,4 @@
-"""Judges a run of test/game.ps1. Usage: py test/check_run.py <out folder> five|conflict"""
+"""Judges a run of test/game.ps1. Usage: py test/check_run.py <out folder> five|conflict|plain (no other mod, no override folder in the game directory)"""
 import os, re, sys
 out, kind = sys.argv[1:3]
 log = open(os.path.join(out, 'DA2ModFramework.log'), encoding='utf-8', errors='replace').read()
@@ -21,10 +21,10 @@ has('test reached its end', r'MFTEST done')
 has('files merged', r'merged \d+ files in')
 check('no unexpected error', not re.search(r'ERROR(?! PLUGIN ZPlugin: its tick crashed)', log))
 has('a crashing callback is switched off, the game goes on', r'ZPlugin: its tick crashed and is switched off')
-has('Mod A text in the game', r'heard .*: name Shield Bash ' + (r'\(Mod A\)' if kind == 'five' else r'\(conflict\)'))
+has('Mod A text in the game', r'heard .*: name Shield Bash ' + (r'\(Mod A\)' if kind != 'conflict' else r'\(conflict\)'))
 has('Mod B text in the game', r'heard .*: desc .*Mod B')
 has('table: cost', r'heard .*: cost +5\.0+$')
-has('table: cooldown', r'heard .*: cooldown +' + ('8' if kind == 'five' else '9') + r'\.0+$')
+has('table: cooldown', r'heard .*: cooldown +' + ('9' if kind == 'conflict' else '8') + r'\.0+$')
 has('Community Patch cell', r'heard .*: patch \d+')
 has('hook on module_core ran', r'\[script ModA\]')
 has('hook on rules_core ran', r'\[script ModB\]')
@@ -45,7 +45,7 @@ if kind == 'five':
     for name, f, p in ('Cheat Menu', 'DA2CheatMenu.log', r'\bF8\b|overlay|ready'), ('Wave Overhaul', 'DA2WaveOverhaul.log', r'\S'):
         path = os.path.join(out, f)
         has(name + ' ran', p, open(path, encoding='utf-8', errors='replace').read() if os.path.exists(path) else '')
-else:
+elif kind == 'conflict':
     has('conflict named with its winner', r'CONFLICT .*(ZConflict)')
 print('failed:', fails)
 sys.exit(fails > 0)

@@ -4,7 +4,7 @@ A mod loader for Dragon Age II (version 1.04, `DragonAge2.exe` of the EA/Steam r
 table, script, data table, item, creature or plot at once. The framework merges their changes when the game starts and writes
 down who changed what, and who won where two mods wanted the same thing.
 
-- Nothing of the game is changed on disk: no patched exe, no overwritten files. The merged copies exist only while the game runs.
+- Nothing of the game is changed on disk: no patched exe, no overwritten files. The merged copies exist only while the game runs. The one thing it adds is an empty `packages\core\override` folder if there is none.
 - Mods are folders in `Mods` with a `mod.json`. No programming is needed for texts, tables, items, creatures and plot conditions.
 - Scripts are hooked before or after the game's own one, so nobody has to replace `module_core` any more.
 - Native mods (C or C++) get a small interface: [`src/da2mf.h`](src/da2mf.h).
