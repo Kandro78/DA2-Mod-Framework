@@ -13,7 +13,8 @@ static std::wstring g_cache;                              // Mods\_cache
 static std::map<std::wstring, std::wstring> g_served;     // lower-case name -> our copy
 static std::vector<std::wstring> g_listed;                // the ones no override folder has itself: added to the listing
 static std::vector<HANDLE> g_held;
-static std::map<HANDLE, size_t> g_finds;                  // running listings of the override folder -> how many of ours were given
+static std::map<HANDLE, size_t> g_finds;                  // running listings of override folders -> how many of ours were given
+static const size_t kNoExtras = 1 << 30;                  // a listing that gets none of ours
 static CRITICAL_SECTION g_vfsLock;
 static thread_local int t_own;                            // our own file calls pass through
 static INIT_ONCE g_mergeOnce = INIT_ONCE_STATIC_INIT;
@@ -39,6 +40,17 @@ static HANDLE WINAPI hCreateFileW(LPCWSTR p, DWORD a, DWORD s, LPSECURITY_ATTRIB
         return oCreateFileW(v->c_str(), a, s | FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, sa, OPEN_EXISTING, f, t);
     return oCreateFileW(p, a, s, sa, d, f, t);
 }
+// The game reads as many bytes as the listing says, so a file we replace is listed with the size of ours
+static void Describe(const std::wstring& path, LPWIN32_FIND_DATAW d) {
+    WIN32_FILE_ATTRIBUTE_DATA a;
+    if (!oGetFileAttributesExW(path.c_str(), GetFileExInfoStandard, &a)) return;
+    d->ftCreationTime = a.ftCreationTime; d->ftLastAccessTime = a.ftLastAccessTime; d->ftLastWriteTime = a.ftLastWriteTime;
+    d->nFileSizeHigh = 0; d->nFileSizeLow = a.nFileSizeLow;
+}
+static void Replaced(LPWIN32_FIND_DATAW d) {
+    auto s = g_served.find(Low(d->cFileName));
+    if (s != g_served.end() && !(d->dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) Describe(s->second, d);
+}
 static HANDLE WINAPI hFindFirstFileW(LPCWSTR p, LPWIN32_FIND_DATAW d) {
     if (!p || t_own) return oFindFirstFileW(p, d);
     std::wstring l = p;
@@ -47,26 +59,27 @@ static HANDLE WINAPI hFindFirstFileW(LPCWSTR p, LPWIN32_FIND_DATAW d) {
     InitOnceExecuteOnce(&g_mergeOnce, MergeNow, nullptr, nullptr);
     HANDLE h = oFindFirstFileW(p, d);
     // the folder in the game's own directory gets ours; the one in Documents is left alone, or the game would see them twice
-    if (g_listed.empty() || l.compare(rest, l.npos, L"\\*") && l.compare(rest, l.npos, L"\\*.*") || !StartsWith(l, Low(g_game))) return h;
-    if (h == INVALID_HANDLE_VALUE) return oFindFirstFileW((g_cache + L"\\*").c_str(), d);  // no override folder at all
-    EnterCriticalSection(&g_vfsLock); g_finds[h] = 0; LeaveCriticalSection(&g_vfsLock);
+    bool ours = !g_listed.empty() && (!l.compare(rest, l.npos, L"\\*") || !l.compare(rest, l.npos, L"\\*.*")) && StartsWith(l, Low(g_game));
+    if (h == INVALID_HANDLE_VALUE) return ours ? oFindFirstFileW((g_cache + L"\\*").c_str(), d) : h;  // no override folder at all
+    Replaced(d);
+    EnterCriticalSection(&g_vfsLock); g_finds[h] = ours ? 0 : kNoExtras; LeaveCriticalSection(&g_vfsLock);
     return h;
 }
 static BOOL WINAPI hFindNextFileW(HANDLE h, LPWIN32_FIND_DATAW d) {
     BOOL ok = oFindNextFileW(h, d);
     DWORD e = GetLastError();
-    if (ok || t_own || e != ERROR_NO_MORE_FILES) return ok;
-    size_t i = ~(size_t)0;
+    if (t_own || !ok && e != ERROR_NO_MORE_FILES) return ok;
+    size_t i = kNoExtras;
     EnterCriticalSection(&g_vfsLock);
     auto f = g_finds.find(h);
-    if (f != g_finds.end()) i = f->second++;
+    bool known = f != g_finds.end();
+    if (known && !ok) i = f->second++;
     LeaveCriticalSection(&g_vfsLock);
-    WIN32_FILE_ATTRIBUTE_DATA a;
-    if (i < g_listed.size() && oGetFileAttributesExW(g_served[g_listed[i]].c_str(), GetFileExInfoStandard, &a)) {
+    if (ok) { if (known) Replaced(d); return ok; }
+    if (i < g_listed.size()) {
         memset(d, 0, sizeof *d);
         d->dwFileAttributes = FILE_ATTRIBUTE_ARCHIVE;
-        d->ftCreationTime = a.ftCreationTime; d->ftLastAccessTime = a.ftLastAccessTime; d->ftLastWriteTime = a.ftLastWriteTime;
-        d->nFileSizeLow = a.nFileSizeLow;
+        Describe(g_served[g_listed[i]], d);
         wcscpy_s(d->cFileName, g_listed[i].c_str());
         return TRUE;
     }

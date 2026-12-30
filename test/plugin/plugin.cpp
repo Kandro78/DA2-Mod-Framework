@@ -18,7 +18,8 @@ static void __cdecl Tick(void*) {
     }
 }
 static void __cdecl Crash(void*) { static int n; if (++n == 50) *(volatile int*)4 = 1; }
-static void __cdecl Heard(const char* text, void* user) { char b[600]; sprintf_s(b, "heard (same thread %d, user %d): %.500s", GetCurrentThreadId() == g_thread, *(int*)user, text); a->Log(b); }
+static void __cdecl Heard(const char* text, void* user) { char b[600]; sprintf_s(b, "heard (same thread %d, user %d): %.500s", GetCurrentThreadId() == g_thread, *(int*)user, text); a->Log(b);
+    if (!strncmp(text, "name", 4)) Say("script from a message %ld", a->RunScript("mft_nested", "")); }
 static void __cdecl Wave(void*) { a->Log("key pressed"); }
 DA2MF_EXPORT int DA2MF_Load(const DA2MF_Api* api, const wchar_t*) {
     static int seven = 7;

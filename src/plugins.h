@@ -1,18 +1,21 @@
 // Native mods: Mods\<Mod>\*.dll, see da2mf.h. A fault in one of their callbacks switches that callback off and goes in the log.
 #pragma once
-struct Call { DA2MF_Tick tick; DA2MF_Message message; void* user; std::string owner, tag; bool dead; };
+struct Call { DA2MF_Tick tick; DA2MF_Message message; void* user; int mod; std::string tag; bool dead; };
 static std::vector<Call> g_ticks, g_messages;
 static std::map<HMODULE, int> g_plugins;  // module -> mod
 static CRITICAL_SECTION g_apiLock;        // guards the lists above and g_keys' calls: plugins register from their own threads
 static DWORD g_gameThread;
 struct ApiLock { ApiLock() { EnterCriticalSection(&g_apiLock); } ~ApiLock() { LeaveCriticalSection(&g_apiLock); } };
 
-static int Caller(void* ret) {  // the mod a call comes from, -1 if unknown
+static thread_local int t_mod = -1;  // whose code is running
+struct Running { int before = t_mod; Running(int mod) { t_mod = mod; } ~Running() { t_mod = before; } };
+// The mod a call comes from, -1 if unknown. A call that ends a function is compiled as a jump, so the address can be ours: then t_mod.
+static int Caller(void* ret) {
     HMODULE m = nullptr;
     GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, (LPCWSTR)ret, &m);
     ApiLock l;
     auto p = g_plugins.find(m);
-    return p == g_plugins.end() ? -1 : p->second;
+    return p == g_plugins.end() ? t_mod : p->second;
 }
 static std::string ModName(int mod) { return mod < 0 ? "?" : Utf8(g_merger.mods[mod].id); }
 
@@ -25,7 +28,7 @@ static int __cdecl ApiOnTick(DA2MF_Tick f, void* user) {
     int m = Caller(_ReturnAddress());
     if (!f) return 0;
     ApiLock l;
-    g_ticks.push_back({f, nullptr, user, ModName(m), "", false});
+    g_ticks.push_back({f, nullptr, user, m, "", false});
     return 1;
 }
 static bool RunLine(const wchar_t* line) { const wchar_t* r = g_runScript(line); return r && !wcscmp(r, L"Success"); }
@@ -48,7 +51,7 @@ static int __cdecl ApiOnScript(const char* tag, DA2MF_Message f, void* user) {
     int m = Caller(_ReturnAddress());
     if (!tag || !*tag || !f || !g_scriptLines) return 0;
     ApiLock l;
-    g_messages.push_back({nullptr, f, user, ModName(m), tag, false});
+    g_messages.push_back({nullptr, f, user, m, tag, false});
     return 1;
 }
 static int __cdecl ApiOnKey(const char* id, DA2MF_Tick f, void* user) {
@@ -102,7 +105,8 @@ static void LoadPlugins() {
         { ApiLock l; g_plugins[m] = (int)i; }
         auto calls = [&] { ApiLock l; size_t n = g_ticks.size() + g_messages.size(); for (auto& k : g_keys) n += k.calls.size(); return n; };
         size_t before = calls();
-        int ok = Guarded(load, &g_api, g_merger.mods[i].dir.c_str());
+        int ok;
+        { Running r((int)i); ok = Guarded(load, &g_api, g_merger.mods[i].dir.c_str()); }
         if (!ok && calls() != before) ok = 1;  // it left callbacks: unloading it now would crash the game
         Log("%sPLUGIN %s: %s", ok < 0 ? "ERROR " : "", name.c_str(), ok > 0 ? "loaded" : ok ? "crashed in DA2MF_Load" : "asked to be unloaded");
         if (ok < 0) g_merger.errors++;  // stays in memory: it may have left callbacks
@@ -112,19 +116,23 @@ static void LoadPlugins() {
 static void RunTicks() {  // game thread
     std::vector<Call> now;
     { ApiLock l; now = g_ticks; }
-    for (size_t i = 0; i < now.size(); i++) if (!now[i].dead && !Guarded(now[i].tick, now[i].user)) {
+    for (size_t i = 0; i < now.size(); i++) if (!now[i].dead) {
+        Running r(now[i].mod);
+        if (Guarded(now[i].tick, now[i].user)) continue;
         ApiLock l; g_ticks[i].dead = true;
-        Log("ERROR PLUGIN %s: its tick crashed and is switched off", now[i].owner.c_str());
+        Log("ERROR PLUGIN %s: its tick crashed and is switched off", ModName(now[i].mod).c_str());
     }
 }
-static void ScriptLine(const char* text) {  // game thread: "@tag text" from PrintToLog
-    std::string s = text, tag = s.substr(1, s.find(' ') - 1), rest = s.find(' ') == s.npos ? "" : s.substr(s.find(' ') + 1);
+static void ScriptLine(const std::string& s) {  // "@tag text" from PrintToLog
+    if (g_gameThread && GetCurrentThreadId() != g_gameThread) return;  // scripts run on the game thread; never call a mod from another one
+    std::string tag = s.substr(1, s.find(' ') - 1), rest = s.find(' ') == s.npos ? "" : s.substr(s.find(' ') + 1);
     bool heard = false;
     std::vector<Call> now;
     { ApiLock l; now = g_messages; }
     for (size_t i = 0; i < now.size(); i++) if (!_stricmp(now[i].tag.c_str(), tag.c_str())) {
         heard = true;
-        if (!now[i].dead && !Guarded(now[i].message, rest.c_str(), now[i].user)) { ApiLock l; g_messages[i].dead = true; Log("ERROR PLUGIN %s: its script callback crashed and is switched off", now[i].owner.c_str()); }
+        Running r(now[i].mod);
+        if (!now[i].dead && !Guarded(now[i].message, rest.c_str(), now[i].user)) { ApiLock l; g_messages[i].dead = true; Log("ERROR PLUGIN %s: its script callback crashed and is switched off", ModName(now[i].mod).c_str()); }
     }
     // for a mod without a DLL the log itself is the use of it; each line once, some events come by the thousand
     static std::set<std::string> seen;

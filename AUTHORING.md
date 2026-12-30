@@ -87,10 +87,10 @@ of a condition flag (256 and up); `or` and `and` add to the condition that is th
 ## Keys
 
 ```json
-"keys": [ { "id": "wave", "label": { "en-us": "Wave", "de-de": "Winken" }, "default": "F9" } ]
+"keys": [ { "id": "wave", "label": { "en-us": "Wave", "de-de": "Winken" }, "default": "K" } ]
 ```
 
-The key appears in the game's own Options > Key Bindings. If the default is taken, the key starts empty and the player picks one.
+The key appears in the game's own Options > Key Bindings. If a game action has the default already (F5 and F9 save and load), the key starts empty and the player picks one.
 A DLL hears about it with `OnKey("wave", ...)`.
 
 ## Native mods

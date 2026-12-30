@@ -1,1 +1,1 @@
-{ "name": "Plugin test", "version": "0.0.1", "keys": [ { "id": "wave", "label": { "en-us": "Wave", "de-de": "Winken" }, "default": "F9" } ] }
+{ "name": "Plugin test", "version": "0.0.1", "keys": [ { "id": "wave", "label": { "en-us": "Wave", "de-de": "Winken" }, "default": "K" } ] }

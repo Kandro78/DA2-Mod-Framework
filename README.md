@@ -30,7 +30,7 @@ them into the `override` folder beside it with BioWare's Dragon Age toolset or a
 or let `build.ps1 -ScriptCompiler <command>` call yours.
 
 The tests need an installed game (`DA2_DIR` = its folder) and the test tools of my other Dragon Age II mods, which are not public.
-`test\offline.py` runs the mergers over the game's own files without starting the game.
+`build.ps1 -Tests` builds the test programs, and `test\offline.py` runs the mergers over the game's own files without starting the game.
 
 ## What is not in here
 

@@ -60,7 +60,7 @@ try {
     if ($diff) { "FAIL game folder differs: $($diff -join ', ')"; $bad = 1 } else { "PASS game folder restored (hash-equal, $($after.Count) entries)" }
     $run = @(Get-Content "$Out\run.log")
     foreach ($d in 'Characters', 'Settings') { if ($run -match "^PASS $d restored") { "PASS $d restored (hash-equal)" } else { "FAIL $d not confirmed as restored"; $bad = 1 } }
-    $run | Where-Object { $_ -match '^(ERROR|MARK|INFO kept|PASS game opened|FAIL game never)' }
+    $run | Where-Object { $_ -match '^(ERROR|MARK|INFO kept|FAIL game never started)' }
 }
 finally { Remove-Item Env:DA2_LOCK_HELD, Env:DA2_INI_SET -ErrorAction SilentlyContinue; Exit-GameLock }
 exit $bad

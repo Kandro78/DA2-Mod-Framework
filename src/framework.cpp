@@ -108,6 +108,7 @@ static void Tick() {  // game thread, several times a frame
         }
         std::vector<std::pair<DA2MF_Tick, void*>> calls;
         { ApiLock l; calls = g_keys[i].calls; }
+        Running r(g_merger.keys[i].mod);
         for (auto& c : calls) if (!Guarded(c.first, c.second)) Log("ERROR PLUGIN %s: its key callback crashed", ModName(g_merger.keys[i].mod).c_str());
     }
     if (g_show) {

@@ -238,7 +238,15 @@ def t_movie():
     check(rc == 0 and good == 4, f'options screen: rows added in both copies ({good}), all jumps right')
 
 
-PARTS = ['movie', 'tables', 'gff', 'text', 'scripts', 'merge', 'broken']
+def t_files():
+    """the file hooks in a process of their own, which ends like a crash"""
+    d = fresh('files'); os.makedirs(d, exist_ok=True)
+    r = subprocess.run([os.path.join(ROOT, 'build', 'vfs.exe'), d], capture_output=True, text=True)
+    print(r.stdout, end='')
+    check(r.returncode == 0 and r.stdout.count('PASS') == 11 and not os.listdir(os.path.join(d, 'game', '_cache')), 'file hooks, and nothing is left in the cache after a crash')
+
+
+PARTS = ['files', 'movie', 'tables', 'gff', 'text', 'scripts', 'merge', 'broken']
 if len(sys.argv) > 1:
     for part in sys.argv[1:]:
         globals()['t_' + part]()
