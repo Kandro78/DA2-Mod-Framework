@@ -218,23 +218,22 @@ private:
     }
     void WholeFiles() {
         std::map<std::wstring, const Loose*> seen;
+        std::set<std::wstring> twice;
         for (auto& l : loose) {
             bool merged = EndsWith(l.name, L".gda") || EndsWith(l.name, L".tlk") && (StartsWith(l.name, L"core_") || StartsWith(l.name, L"campaign_base_"));  // by content, below
             auto s = seen.find(l.name);
             if (s != seen.end() && !merged && (l.mod >= 0 || s->second->mod >= 0 || s->second->pack || EndsWith(l.name, L".ncs"))) Lost(l, *s->second);
+            // a script, or a file of an archive, that the game would find twice is served from one place, so the winner does not depend on the engine
+            if (s != seen.end() && (l.pack || s->second->pack || EndsWith(l.name, L".ncs"))) twice.insert(l.name);
             seen[l.name] = &l;
         }
         for (auto& s : seen) if (s.second->mod >= 0 && !s.second->pack) {
             Bytes b;
             if (s.second->Load(b)) { files[s.first] = std::move(b); Say("FILE " + Utf8(s.first) + ": " + s.second->owner); }
         }
-        // a script, or a file of an archive, that the game would find twice is served from one place, so the winner does not depend on the engine
-        for (auto& s : seen) if (!files.count(s.first)) {
-            int copies = 0;
-            bool packed = false;
-            for (auto& l : loose) if (l.name == s.first) { copies++; packed = packed || l.pack; }
+        for (auto& n : twice) if (!files.count(n)) {
             Bytes b;
-            if (copies > 1 && (packed || EndsWith(s.first, L".ncs")) && s.second->Load(b)) files[s.first] = std::move(b);
+            if (seen[n]->Load(b)) files[n] = std::move(b);
         }
     }
 
