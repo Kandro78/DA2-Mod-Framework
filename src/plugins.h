@@ -119,7 +119,7 @@ static void RunTicks() {  // game thread
     for (size_t i = 0; i < now.size(); i++) if (!now[i].dead) {
         Running r(now[i].mod);
         if (Guarded(now[i].tick, now[i].user)) continue;
-        ApiLock l; g_ticks[i].dead = true;
+        ApiLock l; g_ticks[i].dead = true; InterlockedIncrement(&g_callbackErrors);
         Log("ERROR PLUGIN %s: its tick crashed and is switched off", ModName(now[i].mod).c_str());
     }
 }
@@ -132,7 +132,7 @@ static void ScriptLine(const std::string& s) {  // "@tag text" from PrintToLog
     for (size_t i = 0; i < now.size(); i++) if (!_stricmp(now[i].tag.c_str(), tag.c_str())) {
         heard = true;
         Running r(now[i].mod);
-        if (!now[i].dead && !Guarded(now[i].message, rest.c_str(), now[i].user)) { ApiLock l; g_messages[i].dead = true; Log("ERROR PLUGIN %s: its script callback crashed and is switched off", ModName(now[i].mod).c_str()); }
+        if (!now[i].dead && !Guarded(now[i].message, rest.c_str(), now[i].user)) { ApiLock l; g_messages[i].dead = true; InterlockedIncrement(&g_callbackErrors); Log("ERROR PLUGIN %s: its script callback crashed and is switched off", ModName(now[i].mod).c_str()); }
     }
     // for a mod without a DLL the log itself is the use of it; each line once, some events come by the thousand
     static std::set<std::string> seen;

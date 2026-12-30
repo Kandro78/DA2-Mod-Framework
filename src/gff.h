@@ -222,7 +222,7 @@ static std::string PloGuid(const Bytes& b) {  // of the plot itself, field 13000
 
 // expr: {"plot": GUID or name, "flag": n} | {"all": [..]} | {"any": [..]} | {"not": {..}}; how: "or", "and" (with what is there), "set".
 // guid turns a plot's name into its GUID, "" if there is none.
-static bool PloEdit(Bytes& b, uint16_t flag, const std::string& how, const Json& expr, const std::function<std::string(const std::string&)>& guid, std::string& error) {
+static bool PloEdit(Bytes& b, uint16_t flag, const std::string& how, const Json& expr, const std::function<std::string(const std::string&)>& guid, std::string& error, std::string& condition) {
     if (b.size() < 96 || memcmp(b.data(), "GFF V4.0", 8) || memcmp(&b[28], "PLOT", 4) || Get<uint32_t>(b, 40) != 68) { error = "not a plot file"; return false; }
     uint32_t data = Get<uint32_t>(b, 24), list = Get<uint32_t>(b, (size_t)data + 60), n = list == 0xFFFFFFFF ? 0 : Get<uint32_t>(b, (size_t)data + list);
     if ((uint64_t)data + list + 4 + (uint64_t)n * 12 > b.size() && n) { error = "damaged plot file"; return false; }
@@ -242,14 +242,16 @@ static bool PloEdit(Bytes& b, uint16_t flag, const std::string& how, const Json&
     std::function<bool(const Json&, int)> walk = [&](const Json& e, int depth) {
         if (depth > 16) return false;
         for (auto* key : {"all", "any"}) if (e[key].kind == Json::Array && !e[key].items.empty()) {
+            condition += std::string(key) + "(" + std::to_string(e[key].items.size()) + ") ";
             add.tree.push_back({(uint16_t)e[key].items.size(), (uint8_t)(key[1] == 'l' ? 1 : 2)});
             for (auto& i : e[key].items) if (!walk(i, depth + 1)) return false;
             return true;
         }
-        if (e["not"]) { add.tree.push_back({(uint16_t)1, (uint8_t)3}); return walk(e["not"], depth + 1); }
+        if (e["not"]) { condition += "not "; add.tree.push_back({(uint16_t)1, (uint8_t)3}); return walk(e["not"], depth + 1); }
         if (e["plot"].kind != Json::String || e["flag"].kind != Json::Number || e["flag"].num < 0 || e["flag"].num > 65535) { error = "a condition needs plot and flag, or all, any, not"; return false; }
         std::string id = guid(e["plot"].str);
         if (id.empty()) { error = "no plot " + e["plot"].str; return false; }
+        condition += id + "/" + std::to_string((uint16_t)e["flag"].num) + " ";
         auto s = strings.find(id);
         if (s == strings.end()) {
             s = strings.emplace(id, pad()).first;

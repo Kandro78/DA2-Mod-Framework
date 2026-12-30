@@ -13,7 +13,7 @@
 #include <cstdarg>
 #include <cstdio>
 #include <share.h>
-#define MF_VERSION "1.0.0"
+#define MF_VERSION "1.0.1"
 
 static FILE* g_log;
 static CRITICAL_SECTION g_logLock;
@@ -36,6 +36,8 @@ static void Log(const char* fmt, ...) {
 #include "lang.h"
 static std::wstring g_game;
 static Merger g_merger;
+static volatile LONG g_callbackErrors;
+static int ErrorCount() { return g_merger.errors + InterlockedCompareExchange(&g_callbackErrors, 0, 0); }
 static HANDLE g_merged;       // set once the files are in place
 static bool g_hooked;         // the file hooks are in place
 static bool g_scriptLines;    // PrintToLog("@...") comes to us
@@ -110,7 +112,12 @@ static void Tick() {  // game thread, several times a frame
         std::vector<std::pair<DA2MF_Tick, void*>> calls;
         { ApiLock l; calls = g_keys[i].calls; }
         Running r(g_merger.keys[i].mod);
-        for (auto& c : calls) if (!Guarded(c.first, c.second)) Log("ERROR PLUGIN %s: its key callback crashed", ModName(g_merger.keys[i].mod).c_str());
+        for (size_t j = 0; j < calls.size(); ++j) if (calls[j].first && !Guarded(calls[j].first, calls[j].second)) {
+            ApiLock lock;
+            g_keys[i].calls[j].first = nullptr;
+            InterlockedIncrement(&g_callbackErrors);
+            Log("ERROR PLUGIN %s: its key callback crashed and is switched off", ModName(g_merger.keys[i].mod).c_str());
+        }
     }
     if (g_show) {
         static bool up, down;

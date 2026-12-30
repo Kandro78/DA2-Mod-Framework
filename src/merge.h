@@ -17,7 +17,8 @@ struct Key { int mod; std::string id, action; Json label; uint32_t code; };  // 
 // name in lower case; mod: index, -1 for an override folder; pack: the loose .erf it lies in, if any
 struct Loose {
     std::wstring name, path; std::string owner; int mod = -1; const Erf* pack = nullptr;
-    bool Load(Bytes& b) const { return pack ? pack->Read(name, b) : ReadFileAll(path, b); }
+    uint64_t unnamedTable = 0;
+    bool Load(Bytes& b) const { return unnamedTable ? pack->ReadHash(unnamedTable, b) : pack ? pack->Read(name, b) : ReadFileAll(path, b); }
 };
 
 struct Merger {
@@ -39,6 +40,7 @@ struct Merger {
         WholeFiles();
         Talk();
         Sheets();
+        FilterPacks();
         Scripts();
         Resources();
         Keys();
@@ -52,6 +54,7 @@ private:
     std::list<Loose> loose;  // a list, so that pointers to its entries stay good
     struct Pack { Erf erf; std::string owner; int mod; };
     std::list<Pack> packs;
+    std::map<std::wstring, std::set<uint64_t>> omit;
     std::vector<std::unique_ptr<Erf>> archives;
     int opened = 0;
     struct Value { std::string owner, text; };
@@ -65,15 +68,24 @@ private:
         if (s.size() > 70) { size_t n = 67; while (n && ((uint8_t)s[n] & 0xC0) == 0x80) n--; s = s.substr(0, n) + "..."; }
         return "\"" + s + "\"";
     }
-    // Every change goes through here. The same value twice is no conflict; another one is, and the later one stays.
+    void Conflict(const std::string& winner, const std::string& loser, const std::string& detail) {
+        conflicts++;
+        auto group = [](const std::string& name) {
+            size_t root = name.find("override\\");
+            if (root == std::string::npos) return name;
+            size_t end = name.find('\\', root + 9);
+            return name.substr(0, end == std::string::npos ? root + 8 : end);
+        };
+        std::string a = group(winner), b = group(loser);
+        if (b < a) std::swap(a, b);
+        int n = ++pairs[a + "\n" + b];
+        if (n <= 40) Say("CONFLICT " + detail);
+        else if (n == 41) Say("CONFLICT more between " + a + " and " + b + ": further details omitted");
+    }
     void Claim(const std::string& what, const std::string& owner, const std::string& text) {
         auto it = ledger.find(what);
-        if (it != ledger.end() && it->second.owner != owner && it->second.text != text) {
-            conflicts++;
-            int n = ++pairs[it->second.owner + "\n" + owner];
-            if (n <= 40) Say("CONFLICT " + what + ": " + owner + " " + Short(text) + " wins over " + it->second.owner + " " + Short(it->second.text));
-            else if (n == 41) Say("CONFLICT more between " + owner + " and " + it->second.owner + ": " + owner + " wins every one, not listed");
-        }
+        if (it != ledger.end() && it->second.owner != owner && it->second.text != text)
+            Conflict(owner, it->second.owner, what + ": " + owner + " " + Short(text) + " wins over " + it->second.owner + " " + Short(it->second.text));
         ledger[what] = {owner, text};
     }
 
@@ -92,7 +104,7 @@ private:
         std::vector<std::wstring> dirs;
         Dir(root + sub, [&](const std::wstring& n, bool dir) {
             if (dir) dirs.push_back(n);
-            else loose.push_back({Low(n), root + sub + L"\\" + n, mod < 0 ? "override" + Utf8(sub) + "\\" + Utf8(n) : Utf8(mods[mod].id), mod});
+            else loose.push_back({Low(n), root + sub + L"\\" + n, mod < 0 ? (root == overrides.front() ? "override" : "Documents\\override") + Utf8(sub) + "\\" + Utf8(n) : Utf8(mods[mod].id), mod});
         });
         for (auto& d : dirs) List(root, sub + L"\\" + d, mod);
     }
@@ -101,15 +113,63 @@ private:
     static bool Before(const Loose& a, const Loose& b) { return a.mod != b.mod ? a.mod < b.mod : a.pack && !b.pack; }
     void Packs() {
         for (auto& l : std::list<Loose>(loose)) if (EndsWith(l.name, L".erf")) {
+            if (Winner(l.name)->path != l.path) continue;  // the virtual filesystem serves one archive per filename
             packs.push_back({{}, l.owner, l.mod});
             Erf& e = packs.back().erf;
             if (!e.Open(l.path)) { packs.pop_back(); Say("NOTE " + l.owner + ": " + Utf8(l.name) + " is no archive the framework can read, what is in it is not merged"); continue; }
-            size_t named = 0, tables = 0;
-            for (auto& n : e.names) { loose.push_back({n, l.path, l.owner, l.mod, &e}); named += EndsWith(n, L".gda"); }
-            for (auto& x : e.entries) tables += x.second.type == 0x258CF505;  // "gda"
-            if (tables > named) Say("NOTE " + l.owner + ": " + Utf8(l.name) + " has " + std::to_string(tables - named) + " tables without a name, they are not merged");
+            for (auto& n : e.names) if (Name(Utf8(n))) loose.push_back({n, l.path, l.owner, l.mod, &e});
+        }
+        // A pack can omit its names. Match its directory against names from other mods and game tables.
+        std::unordered_map<uint64_t, std::wstring> known;
+        for (auto& l : loose) known[NameHash(l.name)] = l.name;
+        if (std::any_of(packs.begin(), packs.end(), [](const Pack& p) { return p.erf.names.size() < p.erf.entries.size(); })) {
+            Erf rim;
+            if (rim.Open(game + L"\\packages\\core\\data\\2da.rim"))
+                for (auto& n : rim.names) if (EndsWith(n, L".gda") && Name(Utf8(n))) known[NameHash(n)] = n;
+        }
+        std::map<uint64_t, std::vector<Pack*>> anonymous;
+        for (auto& p : packs) {
+            std::set<std::wstring> names(p.erf.names.begin(), p.erf.names.end());
+            for (auto& x : p.erf.entries) {
+                auto i = known.find(x.first);
+                if (i != known.end()) {
+                    if (!names.count(i->second)) loose.push_back({i->second, p.erf.path, p.owner, p.mod, &p.erf});
+                } else if (x.second.type == 0x258CF505 && x.first)
+                    loose.push_back({L"#" + std::to_wstring(x.first) + L".gda", p.erf.path, p.owner, p.mod, &p.erf, x.first});
+                else if (x.second.type == 0x147B91F3) anonymous[x.first].push_back(&p);
+            }
+        }
+        // For two entirely unnamed scripts there is no loose filename. Omit the losing
+        // directory entry from the virtual archive. Absolute data offsets stay valid.
+        for (auto& x : anonymous) if (x.second.size() > 1) {
+            Pack& winner = *x.second.back();
+            Bytes a, b;
+            if (!winner.erf.ReadHash(x.first, a)) { errors++; Say("ERROR cannot read script in " + winner.owner); continue; }
+            for (auto* p : x.second) if (p != &winner && p->erf.ReadHash(x.first, b) && a != b) {
+                std::wstring path = p->erf.path;
+                std::wstring n = Low(path.substr(path.find_last_of(L"\\/") + 1));
+                omit[n].insert(x.first);
+                Conflict(winner.owner, p->owner, "script hash " + std::to_string(x.first) + ": " + winner.owner + " wins over " + p->owner);
+            }
         }
         loose.sort(Before);
+    }
+    void FilterPacks() {
+        for (auto& x : omit) {
+            const Loose* l = Winner(x.first);
+            Bytes b;
+            if (!l || !l->Load(b) || b.size() < 48) { errors++; Say("ERROR cannot filter " + Utf8(x.first)); continue; }
+            size_t start = 48 + Get<uint32_t>(b, 16), count = Get<uint32_t>(b, 20);
+            if (start > b.size() || count > (b.size() - start) / 28) { errors++; Say("ERROR invalid archive " + Utf8(x.first)); continue; }
+            uint32_t kept = 0;
+            for (size_t j = 0; j < count; ++j) {
+                size_t at = start + 28 * j;
+                if (x.second.count(Get<uint64_t>(b, at + 4))) continue;
+                memmove(b.data() + start + 28 * kept++, b.data() + at, 28);
+            }
+            Put(b, 20, kept);
+            files[x.first] = std::move(b);
+        }
     }
     void Unnamed(const std::wstring& name) {  // an archive need not store its names, so ask it for this one
         for (auto& p : packs) if (p.erf.entries.count(NameHash(name)) && std::none_of(loose.begin(), loose.end(), [&](const Loose& l) { return l.pack == &p.erf && l.name == name; })) {
@@ -214,20 +274,23 @@ private:
     void Lost(const Loose& winner, const Loose& l) {  // names the whole file that is not used, if it says something else
         Bytes a, b;
         if (!winner.Load(a) || !l.Load(b) || a == b) return;
-        conflicts++; Say("CONFLICT whole file " + Utf8(l.name) + ": " + winner.owner + " wins over " + l.owner);
+        Conflict(winner.owner, l.owner, "whole file " + Utf8(l.name) + ": " + winner.owner + " wins over " + l.owner);
     }
     void WholeFiles() {
         std::map<std::wstring, const Loose*> seen;
         std::set<std::wstring> twice;
         for (auto& l : loose) {
+            if (l.unnamedTable) continue;
             bool merged = EndsWith(l.name, L".gda") || EndsWith(l.name, L".tlk") && (StartsWith(l.name, L"core_") || StartsWith(l.name, L"campaign_base_"));  // by content, below
             auto s = seen.find(l.name);
-            if (s != seen.end() && !merged && (l.mod >= 0 || s->second->mod >= 0 || s->second->pack || EndsWith(l.name, L".ncs"))) Lost(l, *s->second);
+            if (s != seen.end() && !merged) Lost(l, *s->second);
             // a script, or a file of an archive, that the game would find twice is served from one place, so the winner does not depend on the engine
-            if (s != seen.end() && (l.pack || s->second->pack || EndsWith(l.name, L".ncs"))) twice.insert(l.name);
+            if (s != seen.end() && (l.pack || s->second->pack || EndsWith(l.name, L".ncs") ||
+                EndsWith(l.name, L".utc") || EndsWith(l.name, L".cnv") || EndsWith(l.name, L".utp") ||
+                EndsWith(l.name, L".uti") || EndsWith(l.name, L".plo") || EndsWith(l.name, L".erf"))) twice.insert(l.name);
             seen[l.name] = &l;
         }
-        for (auto& s : seen) if (s.second->mod >= 0 && !s.second->pack) {
+        for (auto& s : seen) if (s.second->mod >= 0 && !s.second->pack && !files.count(s.first)) {
             Bytes b;
             if (s.second->Load(b)) { files[s.first] = std::move(b); Say("FILE " + Utf8(s.first) + ": " + s.second->owner); }
         }
@@ -285,7 +348,7 @@ private:
         return true;
     }
     void Talk() {
-        struct Part { std::wstring name, base, patch; Texts plain, vanilla, now; bool changed = false; std::vector<std::pair<std::string, Texts>> loose; };
+        struct Part { std::wstring name, base, patch; Texts plain, vanilla, now; bool changed = false; std::vector<std::pair<const Loose*, Texts>> loose; size_t next = 0; };
         std::map<std::wstring, std::vector<Part>> locales;  // by "en-us": core, campaign
         for (int c = 0; c < 2; c++) {
             std::wstring dir = game + (c ? L"\\modules\\campaign_base" : L"\\packages\\core"), stem = c ? L"campaign_base_" : L"core_";
@@ -308,7 +371,7 @@ private:
             size_t copies = 0;
             for (auto& p : lang.second) {
                 Unnamed(p.name);
-                for (auto& l : loose) if (l.name == p.name) { Bytes b; Texts t; if (l.Load(b) && TlkRead(b, t)) p.loose.push_back({l.owner, std::move(t)}); else { errors++; Say("ERROR " + l.owner + " is no talk table, ignored"); } }
+                for (auto& l : loose) if (l.name == p.name) { Bytes b; Texts t; if (l.Load(b) && TlkRead(b, t)) p.loose.push_back({&l, std::move(t)}); else { errors++; Say("ERROR " + l.owner + " is no talk table, ignored"); } }
                 copies = (std::max)(copies, p.loose.size());
             }
             if (!ours && copies < 2) continue;
@@ -324,16 +387,20 @@ private:
                     auto v = p.vanilla.find(it->first), o = p.plain.find(it->first);
                     if (v != p.vanilla.end() && v->second == it->second || o != p.plain.end() && o->second == it->second) it = l.second.erase(it); else ++it;
                 }
-                // the table with the most changes last: a translation wins over a few corrections in English
-                std::stable_sort(p.loose.begin(), p.loose.end(), [](auto& a, auto& b) { return a.second.size() < b.second.size(); });
-                for (auto& l : p.loose) {
-                    for (auto& t : l.second) { Claim("text " + loc + " " + std::to_string(t.first), l.first, Utf8(t.second)); p.now[t.first] = t.second; }
-                    Say("TEXT " + Utf8(p.name) + ": " + std::to_string(l.second.size()) + " strings from " + l.first);
-                    strings += (int)l.second.size();
-                    p.changed = p.changed || p.loose.size() > 1;
-                }
+                p.changed = p.loose.size() > 1;
             }
+            // Within one folder a manifest can refine its own files. Later folders take precedence.
+            auto applyFiles = [&](int through) {
+                for (auto& p : lang.second) while (p.next < p.loose.size() && p.loose[p.next].first->mod <= through) {
+                    auto& l = p.loose[p.next++];
+                    const auto& owner = l.first->owner;
+                    for (auto& t : l.second) { Claim("text " + loc + " " + std::to_string(t.first), owner, Utf8(t.second)); p.now[t.first] = t.second; }
+                    Say("TEXT " + Utf8(p.name) + ": " + std::to_string(l.second.size()) + " strings from " + owner);
+                    strings += (int)l.second.size();
+                }
+            };
             for (auto& c : changes) if (c.locale.empty() || c.locale == loc) {
+                applyFiles((int)(c.mod - mods.data()));
                 std::string owner = Utf8(c.mod->id);
                 for (auto& t : c.texts) {
                     size_t at = 0;  // a number nobody knows yet goes into the first table, core
@@ -348,6 +415,7 @@ private:
                     Say("TEXT " + loc + " " + std::to_string(t.first) + ": " + owner + (p.vanilla.count(t.first) ? "" : " (new)"));
                 }
             }
+            applyFiles((int)mods.size());
             for (auto& p : lang.second) if (p.changed) files[p.name] = TlkWrite(p.now);
         }
         for (auto& c : changes) if (!c.locale.empty() && !locales.count(Wide(c.locale))) Say("TEXT " + Utf8(c.mod->id) + ": " + std::to_string(c.texts.size()) + " strings for " + c.locale + ", a language that is not installed");
@@ -385,11 +453,39 @@ private:
             for (auto s = sheets.begin(); s != sheets.end(); ++s) if (StartsWith(name, s->first) && (best == sheets.end() || s->first.size() > best->first.size())) best = s;
             return best;
         };
+        // An unnamed custom table can still be identified by a unique full column layout.
+        // Never guess between sheets with the same layout.
+        using Layout = std::vector<std::pair<uint32_t, uint32_t>>;
+        auto layout = [](const Table& t) {
+            Layout key;
+            for (auto& c : t.cols) key.emplace_back(c.hash, c.type);
+            return key;
+        };
+        std::map<Layout, std::set<std::wstring>> layouts;
+        if (std::any_of(loose.begin(), loose.end(), [](const Loose& l) { return l.unnamedTable != 0; })) {
+            Erf rim;
+            if (rim.Open(game + L"\\packages\\core\\data\\2da.rim")) for (auto& n : rim.names) {
+                auto i = find(n);
+                Table t;
+                if (i != sheets.end() && EndsWith(n, L".gda") && rim.Read(n, b) && GdaRead(b, t))
+                    layouts[layout(t)].insert(i->first);
+            }
+        }
         for (auto& l : loose) if (EndsWith(l.name, L".gda")) {
             auto s = find(l.name);
             Table t;
-            if (s == sheets.end()) { if (Winner(l.name) != &l) Lost(*Winner(l.name), l); continue; }  // a table the game doesn't merge: a whole file like any other
+            if (!l.unnamedTable && s == sheets.end()) { if (Winner(l.name) != &l) Lost(*Winner(l.name), l); continue; }  // a table the game doesn't merge: a whole file like any other
             if (!l.Load(b) || !GdaRead(b, t) || t.Col(kIdColumn) < 0) { errors++; Say("ERROR " + l.owner + ": " + Utf8(l.name) + " is no table, ignored"); continue; }
+            if (l.unnamedTable) {
+                const auto& matches = layouts[layout(t)];
+                if (matches.size() != 1 || t.cols.size() < 3) {
+                    errors++;
+                    Say("ERROR " + l.owner + ": unnamed table " + Utf8(l.name) + " has no unique layout, left in archive");
+                    continue;
+                }
+                s = sheets.find(*matches.begin());
+                Say("TABLE " + l.owner + ": identified " + Utf8(l.name) + " as " + s->second.title + " by column layout");
+            }
             s->second.loose.push_back({&l, std::move(t)});
         }
         Each("tables", [&](Mod& m, const Json& e) {
@@ -405,7 +501,7 @@ private:
         for (auto& a : archives) if (EndsWith(Low(a->path), L"\\packages\\core\\data\\2da.rim")) rim = a.get();
         for (auto& entry : sheets) {
             Sheet& s = entry.second;
-            if (s.edits.empty() && s.loose.size() < 2) continue;
+            if (s.edits.empty() && (s.loose.empty() || s.loose.size() == 1 && !s.loose.front().first->unnamedTable)) continue;
             const std::wstring& prefix = entry.first;
             std::vector<Column> cols;
             std::map<uint32_t, Row> vanilla, now;
@@ -431,7 +527,7 @@ private:
             auto cell = [&](uint32_t id, size_t c) { auto n = names.find(cols[c].hash); return "table " + s.title + " row " + std::to_string(id) + " column " + (n == names.end() ? "#" + std::to_string(cols[c].hash) : n->second); };
             int idc = -1;
             for (size_t i = 0; i < cols.size(); i++) if (cols[i].hash == kIdColumn) idc = (int)i;
-            for (auto& l : s.loose) {
+            auto applyTable = [&](const auto& l) {
                 const Table& t = l.second;
                 int changed = 0;
                 for (auto& c : t.cols) if (std::none_of(cols.begin(), cols.end(), [&](const Column& k) { return k.hash == c.hash && k.type == c.type; })) strange = true;
@@ -449,9 +545,13 @@ private:
                 }
                 cells += changed;
                 Say("TABLE " + s.title + ": " + std::to_string(t.rows.size()) + " rows, " + std::to_string(changed) + " changed cells from " + l.first->owner + (l.first->mod < 0 && !l.first->pack ? "" : "\\" + Utf8(l.first->name)));
-            }
-            if (strange) Say("NOTE table " + s.title + ": a loose table has columns the game's own doesn't have; they are left out");
+            };
+            size_t next = 0;
+            auto applyFiles = [&](int through) {
+                while (next < s.loose.size() && s.loose[next].first->mod <= through) applyTable(s.loose[next++]);
+            };
             for (auto& e : s.edits) {
+                applyFiles((int)(e.first - mods.data()));
                 Mod& m = *e.first;
                 const Json& j = *e.second;
                 uint32_t id = (uint32_t)(long long)j["id"].num;
@@ -483,12 +583,22 @@ private:
                 }
                 if (done) now[id] = std::move(r);
             }
+            applyFiles((int)mods.size());
+            if (strange) Say("NOTE table " + s.title + ": a loose table has columns the game's own doesn't have; they are left out");
             if (now.empty()) continue;
             Table out;
             out.cols = cols;
             for (auto& r : now) out.rows.push_back(r.second);
             // every loose row is in our table now, so the loose tables themselves go empty: no row in two places
-            for (auto& l : s.loose) { l.second.rows.clear(); files[l.first->name] = GdaWrite(l.second); }
+            for (auto& l : s.loose) {
+                if (l.first->unnamedTable) {
+                    auto& path = l.first->path;
+                    omit[Low(path.substr(path.find_last_of(L"\\/") + 1))].insert(l.first->unnamedTable);
+                } else {
+                    l.second.rows.clear();
+                    files[l.first->name] = GdaWrite(l.second);
+                }
+            }
             files[prefix + (prefix.back() == L'_' ? L"" : L"_") + L"aa_mf.gda"] = GdaWrite(out);
         }
     }
@@ -579,6 +689,11 @@ private:
             std::string from, who = Utf8(m.id), error, before;
             Bytes b;
             if (!Name(e["file"].str) || !Base(name, b, from)) { Error(m, e.line, "no file " + Short(e["file"].str) + " in the game (files of the DLCs are encrypted and can't be read)"); return; }
+            const Loose* replacement = Winner(name);
+            if (replacement && replacement->mod > (int)(&m - mods.data())) {
+                Conflict(replacement->owner, who, "whole file " + Utf8(name) + ": " + replacement->owner + " wins over edits by " + who);
+                return;
+            }
             int done = 0;
             if (EndsWith(name, L".plo")) {
                 for (auto& c : e["conditions"].items) {
@@ -586,11 +701,12 @@ private:
                     uint16_t flag = (uint16_t)c["flag"].num;
                     for (auto* how : {"set", "and", "or"}) if (c[how]) {
                         error.clear();
-                        Bytes tried = b;  // a half-done edit is dropped
-                        if (!PloEdit(tried, flag, how, c[how], guid, error)) { Error(m, c.line, Utf8(name) + " flag " + std::to_string(flag) + ": " + (error.empty() ? "too deeply nested" : error)); continue; }
+                        Bytes tried = b;
+                        std::string condition;
+                        if (!PloEdit(tried, flag, how, c[how], guid, error, condition)) { Error(m, c.line, Utf8(name) + " flag " + std::to_string(flag) + ": " + (error.empty() ? "too deeply nested" : error)); continue; }
                         b = std::move(tried);
                         std::string key = "plot " + Utf8(name) + " flag " + std::to_string(flag);
-                        if (how[0] == 's') Claim(key, who, "condition of line " + std::to_string(c.line)); else ledger[key] = {who, "added condition"};
+                        if (how[0] == 's') Claim(key, who, condition); else ledger[key] = {who, "added condition"};
                         Say("PLOT " + Utf8(name) + " flag " + std::to_string(flag) + ": " + how + ", " + who);
                         done++;
                     }

@@ -22,7 +22,7 @@ with open(at('LICENSE'), encoding='utf-8') as f:
     license = f.read() + '\nAI modification and training: ask me first.\n'  # word for word the text on the Nexus permissions page
 with zipfile.ZipFile(out, 'w', zipfile.ZIP_DEFLATED) as z:
     z.writestr(D + 'LICENSE.txt', license)
-    z.writestr('Mods/README.txt', 'Put mods for the DA2 Mod Framework here, each in its own folder.\r\nThe log after a start of the game: DA2ModFramework.log\r\n')
+    z.writestr('Mods/DA2ModFramework.txt', 'Put mods for the DA2 Mod Framework here, each in its own folder.\r\nCreate loadorder.txt here if needed. One folder per line, later wins. Prefix a folder with - to disable it.\r\nRead DA2ModFramework.log after startup. If Mods is write-protected, look in %TEMP%\\DA2ModFramework.\r\n')
     for name, path in files.items():
         z.write(path, name)
 if subprocess.run([sys.executable, at('tools', 'check_public.py'), out]).returncode:

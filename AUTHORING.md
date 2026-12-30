@@ -1,8 +1,8 @@
 # Making a mod for the DA2 Mod Framework
 
 A mod is a folder in `Dragon Age II\Mods` with a `mod.json` in it. `Examples\ModA` and `Examples\ModB` are complete; copy one into
-`Mods` and change it. After each start of the game, read `Mods\DA2ModFramework.log`: it lists every mod, every change, every
-conflict and every mistake with its line in `mod.json`. If the game folder is write-protected, the log is in `%TEMP%\DA2ModFramework`.
+`Mods` and change it. After each start of the game, read `Mods\DA2ModFramework.log`: it lists the mods and their edits, up to 40 conflict details per pair, and errors with their line in
+`mod.json`. If Mods is write-protected, the log is in `%TEMP%\DA2ModFramework`.
 
 ```json
 {
@@ -16,14 +16,19 @@ All parts are optional. Comments with `//` and a comma before a closing bracket 
 ## Who wins
 
 Mods load in alphabetical order of their folder names; the later one wins where two change the same thing to different values.
-Players can set the order in `Mods\loadorder.txt`, one folder name per line; mods it doesn't name load before those. A minus in
-front (`-MyMod`) switches a mod off. "The same thing" is one string, one table cell, one field. Everything else is kept from both.
+Players can create `Mods\loadorder.txt`, one folder name per line; mods it doesn't name load before those. A minus in
+front (`-MyMod`) switches a mod off. "The same thing" is one string, one table cell, one field. Independent text and cell changes are kept. Within one mod its manifest refines its files.
+Whole replacements for the same script, conversation or creature compete as files. The log names the winner. To combine
+independent creature changes, use field edits. Two incompatible script bodies can still require a patch.
 
 Files that lie loose in `packages\core\override`, in the game folder or in Documents, count too: their texts and tables are compared
-with the game's own, and only what they really change is taken over. They load before all mods in `Mods`.
+with the game's own, and only what they really change is taken over. They load before all mods in `Mods`. The log labels the game root `override` and the other `Documents\override`.
+Base game values copied into a whole table are ignored. Use a manifest to deliberately restore an original value.
 
 An `.erf` archive in an override folder counts the same way, file by file; a loose file of the same name beside it wins. The archive
-should store its file names: without them a table in it cannot be found, and the log says so.
+should store its file names. Missing table names are matched against known files or a unique game column layout.
+If neither works, the table stays in its archive and the log reports an error. For duplicate unnamed scripts the log
+uses the resource hash and archive names. Use different archive filenames so one pack cannot replace the other.
 
 ## Text
 
@@ -63,7 +68,7 @@ A complete `.gda` in your `override` folder works as well. Its rows are merged c
 
 Your compiled script goes to `Mods\MyMod\override\mymod_module.ncs`. `pre` runs before the game's script, `post` after it, for every
 event that script gets, with the same `GetCurrentEvent()`. All mods' hooks run, in load order. The game's script always runs too:
-a hook cannot stop it. Any script that has a file can be hooked: `module_core`, `player_core`, `rules_core`, `creature_core`, area
+a hook cannot stop it. Hooks need a readable, compatible compiled script. Examples include `module_core`, `player_core`, `rules_core`, `creature_core`, area
 and plot scripts. If another mod replaces the script as a whole, the hooks go around its copy.
 
 - Look at the event type first and return. `rules_core` and `creature_core` run very often.

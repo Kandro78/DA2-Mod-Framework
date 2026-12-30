@@ -62,7 +62,10 @@ struct Erf {
         return ok;
     }
     bool Read(const std::wstring& name, Bytes& out) const {
-        auto it = entries.find(NameHash(name));
+        return ReadHash(NameHash(name), out);
+    }
+    bool ReadHash(uint64_t hash, Bytes& out) const {
+        auto it = entries.find(hash);
         if (it == entries.end()) return false;
         const Entry& e = it->second;
         FILE* f = nullptr;

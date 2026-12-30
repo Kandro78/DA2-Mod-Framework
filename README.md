@@ -11,6 +11,13 @@ down who changed what, and who won where two mods wanted the same thing.
 
 Download and install steps: [Nexus Mods](https://www.nexusmods.com/dragonage2/mods/4790) or the [releases](https://github.com/Kandro78/DA2-Mod-Framework/releases) here. Extract the zip into the game folder.
 
+Create `Mods\loadorder.txt` to order framework folders. Later folders take priority. For ordinary override mods,
+the game folder loads first and Documents follows. Text and table edits can be combined. If two mods replace the same
+script or conversation, one whole file wins and combining both behaviors may require a patch.
+
+To uninstall, remove `bin_ship\winmm.dll` and the `DA2ModFramework` documentation folder. Keep your mods and load order.
+If you renamed another loader to `bin_ship\winmm.chain.dll`, restore its original name after removing this DLL.
+
 ## Building
 
 You need Windows and Visual Studio 2022 or its free Build Tools with "Desktop development with C++". Everything else is in the

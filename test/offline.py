@@ -182,8 +182,8 @@ def t_pack():
             check('CONFLICT table Abilities row 101010 column Cost: ModA "5" wins over override\\z.erf "7"' in log, how + ': the conflict is named')
             check(rd(os.path.join(out, 'mft_pack.ncs')) == b'loose' and 'CONFLICT whole file mft_pack.ncs: override\\mft_pack.ncs wins over override\\z.erf' in log, how + ': a loose file wins')
         else:
-            check('z.erf has 1 tables without a name' in log and got == {101010: 5.0}, how + ': the log says what is not merged')
-        check(rc == 0 and ' 0 errors' in log and 'z.erf' not in os.listdir(out), how + ': no error')
+            check('by column layout' in log and got == {101010: 5.0, 101020: 77.0}, how + ': unique table layout recovered')
+        check(rc == 0 and ' 0 errors' in log and ('z.erf' in os.listdir(out)) == (not named), how + ': expected error count')
 
 
 def t_broken():
@@ -199,6 +199,62 @@ def t_broken():
         f.write(blog)
     check('d_twice\\mod.json: line 2: "text" is there twice' in blog, 'broken mods: a part that is there twice')
     check(rc == 0 and blog.count('ERROR') >= 13 and '0 files' in blog, f"broken mods: {blog.count('ERROR')} errors named, nothing merged")
+
+
+def t_priority():
+    """Load order across formats, both override roots, plot comparisons and archive conflicts."""
+    from pathlib import Path
+    import json, make_pack
+
+    def case(name, inputs):
+        d = Path(fresh('order_' + name))
+        for path, data in inputs.items():
+            f = d / path
+            f.parent.mkdir(parents=True, exist_ok=True)
+            f.write_bytes(data if isinstance(data, bytes) else (data if isinstance(data, str) else json.dumps(data)).encode())
+        out = d / 'out'
+        out.mkdir()
+        rc, log = run('merge', GAME, d / 'Mods', out, d / 'game', d / 'docs')
+        if rc or 'ERROR' in log:
+            raise RuntimeError(log)
+        return out, log
+
+    a = {'tables': [{'table': 'ABI_', 'id': 101010, 'set': {'Cost': 5}}]}
+    big = tlk.write([(379934, 'early'), (379935, 'other')])
+    small = tlk.write([(379934, 'late')])
+    g = make_pack.files(b'')['abi_zz_pack.gda']
+    for name, order, cost, text in [('forward', 'A\nB', 7, 'late'), ('reverse', 'B\nA', 5, 'early')]:
+        out, log = case(name, {'Mods/A/mod.json': a, 'Mods/B/mod.json': {}, 'Mods/loadorder.txt': order,
+                               'Mods/A/override/core_en-us.tlk': big, 'Mods/B/override/core_en-us.tlk': small,
+                               'Mods/B/override/abi_test.gda': g})
+        c, rows = gda.load((out / 'abi_aa_mf.gda').read_bytes())
+        k = [x[0] for x in c].index(gda.colhash('Cost'))
+        check(next(r[k] for r in rows if r[0] == 101010) == cost and
+              dict(tlk.strings((out / 'core_en-us.tlk').read_bytes()))[379934] == text, name + ' mixed mod order')
+
+    def plot(flag):
+        return json.dumps({'resources': [{'file': 'plt_qcr000pt_main.plo', 'conditions': [
+            {'flag': 900, 'set': {'plot': 'qcr000pt_main', 'flag': flag}}]}]})
+    for n, value, count in [('same', '\n' + plot(3), 0), ('different', plot(4), 1)]:
+        out, log = case(n, {'Mods/A/mod.json': plot(3), 'Mods/B/mod.json': value})
+        check(log.count('CONFLICT plot') == count, n + ' plot conditions regardless of line')
+    out, log = case('roots', {'game/mod/core_en-us.tlk': big, 'docs/mod/core_en-us.tlk': small,
+                              **{root + '/mod/x.' + ext: root for root in ('game', 'docs') for ext in ('utc', 'cnv', 'ncs')}})
+    check('4 conflicts' in log and 'Documents\\override\\mod' in log and
+          all((out / ('x.' + ext)).read_bytes() == b'docs' for ext in ('utc', 'cnv', 'ncs')), 'two roots and whole files')
+    for count in (39, 40, 43):
+        out, log = case(str(count), {'Mods/A/mod.json': {}, 'Mods/B/mod.json': {},
+                                     **{f'Mods/{m}/override/x{i}.ncs': m for i in range(count) for m in 'AB'}})
+        check(log.count('CONFLICT whole file') == min(count, 40) and log.count('CONFLICT more') == int(count > 40)
+              and f'{count} conflicts' in log, f'{count} script conflicts')
+    out, log = case('hidden', {'game/a.erf': make_pack.erf({'x.ncs': b'old', 'keep.ncs': b'k'}, False),
+                               'game/b.erf': make_pack.erf({'x.ncs': b'new'}, False)})
+    b = (out / 'a.erf').read_bytes()
+    check('CONFLICT script hash' in log and struct.unpack_from('<I', b, 20)[0] == 1 and
+          struct.unpack_from('<Q', b, 52)[0] == fnv1_64('keep.ncs'), 'only the losing anonymous script is omitted')
+    out, log = case('known', {'game/pack.erf': make_pack.erf({'abi_test.gda': g, 'x.ncs': b'old'}, False),
+                              'docs/x.ncs': b'new', 'docs/abi_test.gda': g})
+    check('whole file x.ncs' in log and (out / 'abi_aa_mf.gda').exists(), 'anonymous table and script matched to loose names')
 
 
 def t_cut():
@@ -280,7 +336,7 @@ def t_files():
     check(r.returncode == 0 and r.stdout.count('PASS') == 14 and not os.listdir(os.path.join(d, 'game', '_cache')), 'file hooks, and nothing is left in the cache after a crash')
 
 
-PARTS = ['files', 'movie', 'tables', 'gff', 'text', 'scripts', 'merge', 'pack', 'broken']
+PARTS = ['priority', 'files', 'movie', 'tables', 'gff', 'text', 'scripts', 'merge', 'pack', 'broken']
 if len(sys.argv) > 1:
     for part in sys.argv[1:]:
         globals()['t_' + part]()

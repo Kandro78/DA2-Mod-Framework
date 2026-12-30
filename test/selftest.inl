@@ -37,7 +37,8 @@ static void Done() {
 struct Step { DWORD wait; void (*act)(); const char* shot; };
 static const Step kSteps[] = {
     {8000, [] { ApiRunScript("mft_check", ""); ApiRunScript("mft_pack", ""); }, nullptr},
-    {1000, [] { Press("MF_ShowModList"); }, "list_en"},
+    {500, [] { Press("MF_ZPlugin_wave"); }, nullptr},
+    {500, [] { Press("MF_ShowModList"); }, "list_en"},
     {700, [] { g_lang = 1; }, "list_de"}, {700, [] { g_lang = 2; }, "list_fr"}, {700, [] { g_lang = 3; }, "list_es"},
     {700, [] { g_lang = 4; }, "list_it"}, {700, [] { g_lang = 5; }, "list_pl"}, {700, [] { g_lang = 6; }, "list_ru"},
     {700, [] { g_lang = 0; Press("MF_ShowModList"); }, "list_closed"},
@@ -48,7 +49,7 @@ static const Step kSteps[] = {
     {2500, [] {
         Log("MFTEST log at %s", g_logShown);
         Log("MFTEST key name '%s'", g_keyName);
-        Log("MFTEST list %s, errors %d", g_show ? "open" : "closed", g_merger.errors);
+        Log("MFTEST list %s, errors %d", g_show ? "open" : "closed", ErrorCount());
         Done(); }, nullptr},
 };
 // A play-through from bin_ship\MFTEST_steps.txt takes the place of the list above: "<wait ms> run <script> [args]",

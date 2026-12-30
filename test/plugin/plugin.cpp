@@ -27,6 +27,7 @@ DA2MF_EXPORT int DA2MF_Load(const DA2MF_Api* api, const wchar_t*) {
     if (api->version < DA2MF_VERSION) return 0;
     Say("script lines %ld, key %ld", api->OnScript("mftest", Heard, &seven), api->OnKey("wave", Wave, nullptr));
     Say("key nobody has %ld, off the main thread RunScript %ld", api->OnKey("nope", Wave, nullptr), api->RunScript("mft_check", ""));
+    api->OnKey("wave", [](void*) { RaiseException(0xE0000001, 0, 0, nullptr); }, nullptr);
     api->OnTick(Crash, nullptr);
     return api->OnTick(Tick, nullptr);
 }

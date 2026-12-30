@@ -69,7 +69,7 @@ static void ModList() {
     ImGui::PushTextWrapPos();
     ImGui::Text(T(tMerged), g_merger.strings, g_merger.cells, g_merger.hooks, g_merger.edits);
     if (g_merger.conflicts) ImGui::TextColored(gold, T(tConflicts), g_merger.conflicts);
-    if (g_merger.errors) ImGui::TextColored(red, T(tProblems), g_merger.errors);
+    if (ErrorCount()) ImGui::TextColored(red, T(tProblems), ErrorCount());
     ImGui::TextDisabled(T(tLog), g_logShown);
     ImGui::TextDisabled(T(tClose), g_keyName);
     ImGui::PopTextWrapPos();
