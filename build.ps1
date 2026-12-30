@@ -11,7 +11,7 @@ if (-not $VsDir) {
 }
 $vars = "$VsDir\VC\Auxiliary\Build\vcvars32.bat"
 if (-not $VsDir -or -not (Test-Path $vars)) { throw 'Visual Studio 2022 with the C++ tools was not found; name its folder with -VsDir' }
-$jobs = foreach ($b in @{ Name = 'release'; Def = '' }, @{ Name = 'selftest'; Def = '/DMF_SELFTEST /I..\test' }) {
+$jobs = foreach ($b in @{ Name = 'release'; Def = '/DNDEBUG' }, @{ Name = 'selftest'; Def = '/DMF_SELFTEST /I..\test' }) {
     $out = "$root\build\$($b.Name)"; New-Item -ItemType Directory -Force "$out\obj" | Out-Null
     # relative paths only: the compiler writes them into the DLL
     $rel = "..\build\$($b.Name)"; $im = '..\third_party\imgui'
