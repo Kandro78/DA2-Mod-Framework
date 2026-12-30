@@ -69,8 +69,8 @@ for z in args:
             license = [n for n in f.namelist() if os.path.basename(n).startswith('LICENSE')]
             with open(os.path.join(ROOT, 'LICENSE'), 'rb') as own:
                 want = own.read().replace(b'\r', b'')
-            if not any(f.read(n).replace(b'\r', b'') == want for n in license):
-                problems.append(f'{z}: no copy of LICENSE')
+            if not any(f.read(n).replace(b'\r', b'') == want + b'\nAI modification and training: ask me first.\n' for n in license):
+                problems.append(f'{z}: no LICENSE with the line about AI')
             print(len(f.namelist()), 'files in', os.path.basename(z))
 print('\n'.join(problems) or 'clean')
 sys.exit(bool(problems))
