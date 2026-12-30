@@ -1,0 +1,104 @@
+# Making a mod for the DA2 Mod Framework
+
+A mod is a folder in `Dragon Age II\Mods` with a `mod.json` in it. `Examples\ModA` and `Examples\ModB` are complete; copy one into
+`Mods` and change it. After each start of the game, read `Mods\DA2ModFramework.log`: it lists every mod, every change, every
+conflict and every mistake with its line in `mod.json`.
+
+```json
+{
+  "name": "My Mod", "version": "1.0.0", "author": "me", "description": "...",
+  "text": [], "tables": [], "scripts": [], "resources": [], "keys": []
+}
+```
+
+All parts are optional. Comments with `//` and a comma before a closing bracket are allowed.
+
+## Who wins
+
+Mods load in alphabetical order of their folder names; the later one wins where two change the same thing to different values.
+Players can set the order in `Mods\loadorder.txt`, one folder name per line; mods it doesn't name load before those. A minus in
+front (`-MyMod`) switches a mod off. "The same thing" is one string, one table cell, one field. Everything else is kept from both.
+
+Files that lie loose in `packages\core\override`, in the game folder or in Documents, count too: their texts and tables are compared
+with the game's own, and only what they really change is taken over. They load before all mods in `Mods`.
+
+## Text
+
+```json
+"text": [
+  { "locale": "en-us", "strings": { "379934": "Shield Bash!" } },
+  { "file": "german.tsv", "locale": "de-de" },
+  { "file": "fixes.json", "yield": true }
+]
+```
+
+The numbers are string numbers of the talk tables. A `.tsv` file has one line per string: number, tab, text (`\n` is a line break).
+A `.json` file is `{ "number": "text" }`. Without `locale` the text is used in every language. `yield` leaves a string alone if
+somebody else has changed it, which is right for small corrections that should not undo a translation. For a new string, take a
+number that nobody uses. Strings of the DLCs are in tables of their own and cannot be changed this way.
+
+## Tables (M2DA, .gda)
+
+```json
+"tables": [
+  { "table": "ABI_", "id": 101010, "set": { "Cost": 5 } },
+  { "table": "ABI_", "id": 990001, "copy": 101010, "set": { "Cooldown": 8, "Label": "MY_ABILITY" } }
+]
+```
+
+`table` is the sheet's name or file prefix from `m2da_base`, or any file of it (`abi_base`). `copy` makes a new row from an
+existing one. Column names are not case-sensitive; a column whose name nobody knows is `"#<hash>"`. Rows of the DLCs are
+encrypted by EA: the framework does not read them, and says so in the log.
+
+A complete `.gda` in your `override` folder works as well. Its rows are merged cell by cell.
+
+## Scripts
+
+```json
+"scripts": [ { "script": "module_core", "pre": "mymod_module", "post": "mymod_module_after" } ]
+```
+
+Your compiled script goes to `Mods\MyMod\override\mymod_module.ncs`. `pre` runs before the game's script, `post` after it, for every
+event that script gets, with the same `GetCurrentEvent()`. All mods' hooks run, in load order. The game's script always runs too:
+a hook cannot stop it. Any script that has a file can be hooked: `module_core`, `player_core`, `rules_core`, `creature_core`, area
+and plot scripts. If another mod replaces the script as a whole, the hooks go around its copy.
+
+- Look at the event type first and return. `rules_core` and `creature_core` run very often.
+- The game stops scripts that call each other more than about nine levels deep. Hooks don't add a level to the game's own script.
+- `PrintToLog("@MyMod some text")` writes a line to the framework's log (each different line once), or to your DLL if it listens.
+
+## Items, creatures, placeables, plots
+
+```json
+"resources": [
+  { "file": "prm000im_frozen_boots.uti", "edits": [
+      { "path": "PropertiesList[PropertyID=1201].PropertyPower", "set": 3.5 },
+      { "path": "PropertiesList", "add": { "PropertyID": 15, "PropertyPower": 2 } },
+      { "path": "PropertiesList[PropertyID=8000]", "remove": true } ] },
+  { "file": "plt_qcr000pt_main.plo", "conditions": [
+      { "flag": 257, "or": { "all": [ { "plot": "qcr000pt_main", "flag": 3 }, { "not": { "plot": "isa200pt_thief", "flag": 7 } } ] } } ] }
+]
+```
+
+For `.utc`, `.uti` and `.utp`, a path names the field; `[Field=value]` or `[0]` picks an entry of a list. In plots, `flag` is the number
+of a condition flag (256 and up); `or` and `and` add to the condition that is there, so several mods can do it, `set` replaces it.
+`plot` is the plot's name or GUID.
+
+## Keys
+
+```json
+"keys": [ { "id": "wave", "label": { "en-us": "Wave", "de-de": "Winken" }, "default": "F9" } ]
+```
+
+The key appears in the game's own Options > Key Bindings. If the default is taken, the key starts empty and the player picks one.
+A DLL hears about it with `OnKey("wave", ...)`.
+
+## Native mods
+
+Every 32-bit DLL in your folder that exports `DA2MF_Load` is loaded. The interface is `da2mf.h`, one file, MIT license; it explains
+itself. Callbacks come on the game's main thread. One that crashes is switched off, and the log names it.
+
+## Whole files
+
+Anything else in `Mods\MyMod\override` is served to the game as if it were in its override folder. If two mods bring a file of the same
+name, the later one wins and the log says so. Textures (`.dds`) are not found this way; they belong in the Documents override folder.
