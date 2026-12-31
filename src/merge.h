@@ -11,6 +11,7 @@
 #include "json.h"
 #include "ncs.h"
 #include "tlk.h"
+#include "compat.h"
 
 struct Mod { std::wstring id, dir; std::string name, version, author; Json json; bool enabled = true; int problems = 0; std::vector<std::wstring> dlls; };
 struct Key { int mod; std::string id, action; Json label; uint32_t code; };  // mod -1: our own; code: 0x10000000 | DirectInput key
@@ -276,14 +277,66 @@ private:
         if (!winner.Load(a) || !l.Load(b) || a == b) return;
         Conflict(winner.owner, l.owner, "whole file " + Utf8(l.name) + ": " + winner.owner + " wins over " + l.owner);
     }
+    std::map<std::wstring, std::wstring> compatibilityHooks;
+    // Resolve only exact two-way matches. A third provider must participate in normal priority handling.
+    std::set<std::wstring> CompatibleFiles() {
+        std::set<std::wstring> combined;
+        for (const auto& rule : compatibility) {
+            std::wstring name = rule.name;
+            std::vector<const Loose*> pair, numbered;
+            std::wstring companion = name.substr(0, name.size() - 4) + L"2.ncs";
+            for (auto& l : loose) {
+                if (l.name == name) pair.push_back(&l);
+                if (l.name == companion) numbered.push_back(&l);
+            }
+            if (pair.size() != 2 || files.count(name)) continue;
+            Bytes body, extra;
+            if (!pair[0]->Load(body) || !pair[1]->Load(extra)) continue;
+            auto a = FileDigest(body), b = FileDigest(extra);
+            if (b == rule.body) { std::swap(a, b); body.swap(extra); }
+            if (a != rule.body || b != rule.extra) continue;
+            if (rule.numbered) {
+                Bytes copy;
+                std::wstring helper = rule.helper;
+                if (numbered.size() != 1 || !numbered.front()->Load(copy) || FileDigest(copy) != rule.numbered ||
+                    Winner(helper + L".ncs") || files.count(helper + L".ncs")) continue;
+                // The verified wrappers both end in a resource constant and HandleEvent,
+                // followed by eight bytes of stack cleanup and RETN. Keep the cleanup.
+                size_t tail = 4 + companion.size() + 13 + 8;
+                if (extra.size() < tail + 21) continue;
+                extra.erase(extra.end() - tail, extra.end() - 8);
+                Put(extra, 9, Big((uint32_t)extra.size()));
+                compatibilityHooks[name.substr(0, name.size() - 4)] = helper;
+                files[helper + L".ncs"] = std::move(extra);
+            } else if (name == L"fen200ar_ambush_exterior.ncs") {
+                // Keep the 1.04 combat helpers. Only change the action operand at IsDead.
+                if (body.size() < 0x3a94 || extra.size() < 0x3a94) continue;
+                std::copy_n(extra.begin() + 0x3a91, 2, body.begin() + 0x3a91);
+            } else if (name == L"fen200cr_hadriana.utc") {
+                // Keep permanent death enabled and carry over the staff the plot hook unequips.
+                Gff3 g;
+                Json edit;
+                std::string before, error;
+                if (!g.Read(body) || !ReadJson(R"({"path":"Equip_ItemList[0].TemplateResRef","set":"gen_im_npc_wep_sta_gend"})", edit, error) ||
+                    !G3Edit(g, edit, before, error)) continue;
+                body = g.Write();
+                edits++;
+            } else continue;
+            files[name] = std::move(body);
+            combined.insert(name);
+            Say("COMBINED " + Utf8(name) + ": " + pair[0]->owner + " + " + pair[1]->owner);
+        }
+        return combined;
+    }
     void WholeFiles() {
+        auto combined = CompatibleFiles();
         std::map<std::wstring, const Loose*> seen;
         std::set<std::wstring> twice;
         for (auto& l : loose) {
             if (l.unnamedTable) continue;
             bool merged = EndsWith(l.name, L".gda") || EndsWith(l.name, L".tlk") && (StartsWith(l.name, L"core_") || StartsWith(l.name, L"campaign_base_"));  // by content, below
             auto s = seen.find(l.name);
-            if (s != seen.end() && !merged) Lost(l, *s->second);
+            if (s != seen.end() && !merged && !combined.count(l.name)) Lost(l, *s->second);
             // a script, or a file of an archive, that the game would find twice is served from one place, so the winner does not depend on the engine
             if (s != seen.end() && (l.pack || s->second->pack || EndsWith(l.name, L".ncs") ||
                 EndsWith(l.name, L".utc") || EndsWith(l.name, L".cnv") || EndsWith(l.name, L".utp") ||
@@ -607,6 +660,7 @@ private:
     void Scripts() {
         struct Hook { std::string who, script; };
         std::map<std::wstring, std::pair<std::vector<Hook>, std::vector<Hook>>> all;
+        for (auto& h : compatibilityHooks) all[h.first].first.push_back({"compatibility", Utf8(h.second)});
         Each("scripts", [&](Mod& m, const Json& e) {
             std::string s = e["script"].str;
             std::wstring name = Low(Wide(s));

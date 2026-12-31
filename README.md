@@ -12,8 +12,14 @@ down who changed what, and who won where two mods wanted the same thing.
 Download and install steps: [Nexus Mods](https://www.nexusmods.com/dragonage2/mods/4790) or the [releases](https://github.com/Kandro78/DA2-Mod-Framework/releases) here. Extract the zip into the game folder.
 
 Create `Mods\loadorder.txt` to order framework folders. Later folders take priority. For ordinary override mods,
-the game folder loads first and Documents follows. Text and table edits can be combined. If two mods replace the same
-script or conversation, one whole file wins and combining both behaviors may require a patch.
+the game folder loads first and Documents follows. Text and table edits can be combined. Whole scripts and conversations normally use the last replacement.
+
+Version 1.0.2 recognizes specific files from Anarchil's Patch v0.4 and the DA2 Community Patch. Keep each mod in
+its own subfolder of override so both copies survive installation. The framework combines the potion and Bitter Pill
+hooks with the Community Patch scripts, carries the magister change into the patched ambush script and keeps
+Hadriana's staff and permanent death setting. Look for COMBINED entries in DA2ModFramework.log.
+Each rule checks exact file contents. A changed input, missing numbered companion for a hook or third replacement
+of the same file leaves that file under ordinary load order. This does not merge arbitrary compiled scripts.
 
 To uninstall, remove `bin_ship\winmm.dll` and the `DA2ModFramework` documentation folder. Keep your mods and load order.
 If you renamed another loader to `bin_ship\winmm.chain.dll`, restore its original name after removing this DLL.
