@@ -71,13 +71,22 @@ event that script gets, with the same `GetCurrentEvent()`. Manifest hooks run in
 A hook cannot stop it. Hooks need a readable, compatible compiled script. Examples include `module_core`, `player_core`, `rules_core`, `creature_core`, area
 and plot scripts. If another mod replaces the script as a whole, the hooks go around its copy.
 
-### Compiled replacements in 1.1.0
+### Compiled replacements in 1.2.0
 
 If several mods replace the same named game script, the framework looks up the installed original, including BioWare patches.
 It recognizes the following patterns without a mod ID or manifest.
 
 - Multiple bodies can change different integer, float, same-length string or resource constants. They must keep the original
-  instruction layout and every other instruction. Two values for a single operand invalidate the entire automatic merge.
+  instruction layout and every other instruction. With two providers, independent edits survive a disagreement on another
+  constant. The later value wins that operand and the log reports its byte offset. A lone disagreement uses whole-file priority.
+- For two scripts up to 1 MiB each, the framework can transfer up to 32 same-width changes onto a different layout.
+  It matches the changed instruction and three neighbors on each side uniquely in both programs, ignoring relative jump distances.
+  It accepts literals, integer equality changed to logical OR, and certain conditional branch edits with mapped destinations.
+  For a forced jump after an integer comparison, it drops the input to preserve stack balance.
+  If both directions work, the outputs must agree. An older game archive may supply the comparison for an older edit.
+  When the base game lacks a script, matching readable DLC area copies can supply it.
+- A void wrapper can already call a byte-identical copy of a second replacement. When the literal event target resolves to
+  one such file, the wrapper stays intact, including conditions that can skip the call. Ship the companion with your mod.
 - The framework recovers standard GetCurrentEvent and HandleEventRef calls around the entry jump. They can surround a single
   replacement body. Each target must be a distinct, available void script. A matching manifest call is skipped to avoid duplication.
 - A simple void wrapper may save the original event in one local, do work and end in HandleEvent to a uniquely named,

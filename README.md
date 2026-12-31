@@ -17,9 +17,11 @@ the game folder loads first and Documents follows. Text and table edits can be c
 ## Automatic script merging
 
 Keep each mod in a separate override subfolder. If one file overwrites another during installation, only the surviving copy is available.
-Starting with 1.1.0, mods can share a compiled game script without a manifest when their changes fit a recognized pattern.
+Mods can share a compiled game script without a manifest when their changes fit a recognized pattern.
 
 - The framework compares each copy with the installed game. It can combine independent constant changes in matching instructions.
+- In 1.2.0, it also looks for small edits that still fit when a second mod moves code. It can keep a conditional wrapper that already calls an exact copy of the other replacement. Keep the wrapper's backup file installed.
+- If two constant-only mods disagree on a value but have other independent edits, the later mod wins that value. The log shows both COMBINED and a conflict for the disputed operand.
 - It recognizes standard event calls added around the main script and some simple wrappers that forward the event to an unchanged backup.
 - Check DA2ModFramework.log for COMBINED entries marked automatic. Incompatible replacements use normal priority and appear as conflicts.
   Combining the instructions cannot guarantee that two mods' gameplay choices work together.

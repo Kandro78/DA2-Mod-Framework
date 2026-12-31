@@ -62,6 +62,24 @@ def check():
         out, log = run({plot: a}, {plot: b})
         assert out[plot] == both and b'0 conflicts' in log, log
     print('PASS independent constants in both orders')
+    # Insert NOP before the function body, shifting all its instructions together.
+    def shifted(script):
+        return script[:9] + struct.pack('>I', len(script)+2) + script[13:23] + b'\x2d\x00' + script[23:]
+
+    for donor, expected in [(value(base, 0x67, 1, 0), value(second, 0x67, 1, 0)),
+                            (base[:0xfc]+b'\x07'+base[0xfd:], second[:0xfc]+b'\x07'+second[0xfd:])]:
+        for a, b in [(donor, shifted(second)), (shifted(second), donor)]:
+            out, log = run({plot: a}, {plot: b})
+            assert out[plot] == shifted(expected) and b'mapped edits' in log, log
+    repeated = shifted(second + second[23:])
+    for bad in [repeated, shifted(value(base, 0x67, 1, 3)), shifted(base[:29]+bytes.fromhex('00000001')+base[33:])]:
+        out, log = run({plot: value(base, 0x67, 1, 0)}, {plot: bad})
+        assert out[plot] == bad and b'CONFLICT whole file' in log, log
+    collision = value(base, 0x7b8, 10, 266)
+    for a, b, expected in [(both, collision, value(collision, 0x7be, 0, 1)), (collision, both, both)]:
+        out, log = run({plot: a}, {plot: b})
+        assert out[plot] == expected and b'wins this operand' in log and b'1 conflicts' in log, log
+    print('PASS moved literal and comparison, ambiguous contexts, bad jump, operand priority')
     m = vanilla('packages/core', module)
     a = {module: around(m, call('price_a')), 'price_a.ncs': m}
     b = {module: around(m, post=call('price_b')), 'price_b.ncs': m}
@@ -90,6 +108,14 @@ def check():
     out, log = run({**mod, module: modified}, a)
     assert not any(n.startswith('mf_auto_') for n in out)
     assert out[module] == around(modified, call('price_a'))
+    replacement = m[:9] + struct.pack('>I', len(m)+2) + m[13:21] + b'\x2d\x00' + m[21:]
+    delegation = {module: modified, 'backup.ncs': replacement}
+    for left, right in [(delegation, {module: replacement}), ({module: replacement}, delegation)]:
+        out, log = run(left, right)
+        assert out[module] == modified and b'existing delegation' in log, log
+    for invalid in [{module: modified}, {module: modified, 'backup.ncs': m}]:
+        out, log = run(invalid, {module: replacement})
+        assert out[module] == replacement and b'CONFLICT whole file' in log, log
     print('PASS forwarding wrapper, missing or different backup, helper name collision')
     for bad in [value(base, 0x7b8, 10, 266), base[:-1], base[:25] + b'\xff' + base[26:],
                 around(base, call('missing')), around(base, call('fen200pt_bitterpill'))]:

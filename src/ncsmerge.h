@@ -69,19 +69,23 @@ static size_t NcsWidth(const Bytes& b, size_t i) {
     }
 }
 
-static bool OverlayConstants(const Bytes& base, const Bytes& mod, Bytes& result) {
+static bool OverlayConstants(const Bytes& base, const Bytes& mod, Bytes& result,
+                             std::vector<size_t>* disputed = nullptr, bool* independent = nullptr) {
     if (mod.size() != base.size()) return false;
     for (size_t i = 13; i < base.size();) {
         size_t n = NcsWidth(base, i);
         if (!n || n > base.size() - i) return false;
+        bool previous = !std::equal(base.begin()+i,base.begin()+i+n,result.begin()+i);
         auto start = mod.begin() + i, end = start + n;
         if (!std::equal(start, end, base.begin() + i)) {
             if (base[i] != 4 || base[i+1] == 6 || !std::equal(start, start + 2, base.begin() + i) ||
                 NcsWidth(mod, i) != n) return false;
-            if (!std::equal(start, end, result.begin() + i) &&
-                !std::equal(base.begin() + i, base.begin() + i + n, result.begin() + i)) return false;
+            if (previous && !std::equal(start, end, result.begin() + i)) {
+                if (!disputed) return false;
+                disputed->push_back(i);
+            } else if (!previous && independent) *independent = true;
             std::copy(start, end, result.begin() + i);
-        }
+        } else if (previous && independent) *independent = true;
         i += n;
     }
     return true;

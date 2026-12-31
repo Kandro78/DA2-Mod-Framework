@@ -9,7 +9,7 @@
 #include "gff.h"
 #include "gfx.h"
 #include "json.h"
-#include "ncsmerge.h"
+#include "ncsdelta.h"
 #include "tlk.h"
 #include "compat.h"
 
@@ -332,13 +332,63 @@ private:
     using HookList = std::pair<std::vector<Hook>, std::vector<Hook>>;
     std::map<std::wstring, HookList> automatic;
 
-    // A mod may ship an already hooked game script. Strip only recognized entry
-    // calls. A single distinct body can stay intact. Multiple changed bodies
-    // require a common instruction layout and agreeing constant edits.
+    bool DlcScript(const std::wstring& name, Bytes& out) {
+        bool ambiguous = false;
+        Dir(game + L"\\addins", [&](const std::wstring& id, bool dir) {
+            if (!dir || !StartsWith(Low(id), L"da2_prc_")) return;
+            auto path = game + L"\\addins\\" + id + L"\\module\\data";
+            Dir(path, [&](const std::wstring& f, bool folder) {
+                if (folder || !StartsWith(Low(f), L"al_") || !EndsWith(Low(f), L".rim")) return;
+                Erf archive;
+                Bytes copy;
+                if (archive.Open(path + L"\\" + f) && archive.Read(name, copy)) {
+                    if (!out.empty() && out != copy) ambiguous = true;
+                    out.swap(copy);
+                }
+            });
+        });
+        return !ambiguous && !out.empty();
+    }
+    bool Pair(const std::wstring& name, const Bytes& base, const Bytes& a, const Bytes& b,
+              Bytes& result, std::string& kind) {
+        if (std::max({base.size(),a.size(),b.size()}) > (1u << 20) ||
+            !NcsLayout(a,13,a.size(),false) || !NcsLayout(b,13,b.size(),false)) return false;
+        if (base[13] == 0x1e) {
+            for (auto* wrapper : {&a,&b}) {
+                auto file = delta::Delegate(*wrapper);
+                if (file.empty() || file == name || files.count(file)) continue;
+                auto* source = Winner(file);
+                Bytes copy;
+                if (source && source->Load(copy) && copy == (wrapper == &a ? b : a) &&
+                    std::count_if(loose.begin(),loose.end(),[&](const Loose& l){ return l.name == file; }) == 1) {
+                    result = *wrapper;
+                    kind = "existing delegation to " + Utf8(file);
+                    return true;
+                }
+            }
+        }
+        kind = "mapped edits";
+        if (delta::Merge(base,a,b,result)) return true;
+        // An older donor can match the unpatched archive. Keep the current
+        // layout as host and only transplant verified local changes.
+        if ((a.size() == base.size()) == (b.size() == base.size())) return false;
+        const auto& donor = a.size() == base.size() ? b : a;
+        Archives(1);
+        for (auto& e : archives) {
+            if (e->path.find(L"\\data\\") == std::wstring::npos) continue;
+            auto it = e->entries.find(NameHash(name));
+            Bytes old;
+            size_t entry;
+            if (it != e->entries.end() && it->second.size == donor.size() && e->Read(name,old) &&
+                NcsEntry(old,entry) && old[13] == base[13]) return delta::Merge(old,a,b,result);
+        }
+        return false;
+    }
+
     bool CombineScripts(const std::wstring& name, const std::vector<const Loose*>& providers) {
         Bytes base;
         size_t entry;
-        if (!Vanilla(name, base) || !NcsEntry(base, entry)) return false;
+        if ((!Vanilla(name, base) && !DlcScript(name, base)) || !NcsEntry(base, entry)) return false;
         NcsParts original;
         if (!SplitNcs(base, entry, original) || original.body != base) return false;
         auto stem = name.substr(0, name.size() - 4);
@@ -348,6 +398,9 @@ private:
         Bytes body;
         std::string owners;
         bool multipleBodies = false;
+        std::string kind = "constant edits";
+        std::vector<size_t> disputed;
+        bool independent = false;
         std::set<std::string> seen;
         for (auto* l : providers) {
             Bytes raw;
@@ -382,13 +435,16 @@ private:
             } else if (part.body != base && part.body != body) {
                 if (body.empty()) body = std::move(part.body);
                 else {
-                    if (!multipleBodies) {
-                        Bytes first = base;
-                        if (!OverlayConstants(base, body, first)) return false;
-                        body.swap(first);
-                        multipleBodies = true;
+                    Bytes next = multipleBodies ? body : base;
+                    if ((multipleBodies || OverlayConstants(base, body, next)) &&
+                        OverlayConstants(base, part.body, next, providers.size() == 2 ? &disputed : nullptr, &independent)) {
+                        if (!disputed.empty() && !independent) return false;
+                    } else {
+                        disputed.clear();
+                        if (providers.size() != 2 || !Pair(name,base,body,part.body,next,kind)) return false;
                     }
-                    if (!OverlayConstants(base, part.body, body)) return false;
+                    body.swap(next);
+                    multipleBodies = true;
                 }
             }
             if (!owners.empty()) owners += " + ";
@@ -399,8 +455,13 @@ private:
         for (auto& h : helpers) files[h.first] = std::move(h.second);
         files[name] = body.empty() ? std::move(base) : std::move(body);
         if (!targets.empty()) automatic[stem] = std::move(calls);
+        for (size_t p : disputed) {
+            auto& winner = providers.back()->owner;
+            Conflict(winner,providers.front()->owner,Utf8(name) + " constant at " + std::to_string(p) +
+                " differs, " + winner + " wins this operand");
+        }
         Say("COMBINED " + Utf8(name) + " (automatic, " + std::to_string(targets.size()) +
-            " calls" + (multipleBodies ? ", constant edits" : "") + "): " + owners);
+            " calls" + (multipleBodies ? ", " + kind : "") + "): " + owners);
         return true;
     }
     void WholeFiles() {
