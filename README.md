@@ -14,12 +14,21 @@ Download and install steps: [Nexus Mods](https://www.nexusmods.com/dragonage2/mo
 Create `Mods\loadorder.txt` to order framework folders. Later folders take priority. For ordinary override mods,
 the game folder loads first and Documents follows. Text and table edits can be combined. Whole scripts and conversations normally use the last replacement.
 
-Version 1.0.2 recognizes specific files from Anarchil's Patch v0.4 and the DA2 Community Patch. Keep each mod in
+## Automatic script merging
+
+Keep each mod in a separate override subfolder. If one file overwrites another during installation, only the surviving copy is available.
+Starting with 1.1.0, mods can share a compiled game script without a manifest when their changes fit a recognized pattern.
+
+- The framework compares each copy with the installed game. It can combine independent constant changes in matching instructions.
+- It recognizes standard event calls added around the main script and some simple wrappers that forward the event to an unchanged backup.
+- Check DA2ModFramework.log for COMBINED entries marked automatic. Incompatible replacements use normal priority and appear as conflicts.
+  Combining the instructions cannot guarantee that two mods' gameplay choices work together.
+
+The framework also recognizes specific files from Anarchil's Patch v0.4 and the DA2 Community Patch. Keep each mod in
 its own subfolder of override so both copies survive installation. The framework combines the potion and Bitter Pill
 hooks with the Community Patch scripts, carries the magister change into the patched ambush script and keeps
 Hadriana's staff and permanent death setting. Look for COMBINED entries in DA2ModFramework.log.
-Each rule checks exact file contents. A changed input, missing numbered companion for a hook or third replacement
-of the same file leaves that file under ordinary load order. This does not merge arbitrary compiled scripts.
+These special rules require exact file contents. Other versions go through the general checks above.
 
 To uninstall, remove `bin_ship\winmm.dll` and the `DA2ModFramework` documentation folder. Keep your mods and load order.
 If you renamed another loader to `bin_ship\winmm.chain.dll`, restore its original name after removing this DLL.

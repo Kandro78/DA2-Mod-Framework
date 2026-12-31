@@ -13,7 +13,7 @@
 #include <cstdarg>
 #include <cstdio>
 #include <share.h>
-#define MF_VERSION "1.0.2"
+#define MF_VERSION "1.1.0"
 
 static FILE* g_log;
 static CRITICAL_SECTION g_logLock;

@@ -9,7 +9,7 @@
 #include "gff.h"
 #include "gfx.h"
 #include "json.h"
-#include "ncs.h"
+#include "ncsmerge.h"
 #include "tlk.h"
 #include "compat.h"
 
@@ -328,8 +328,87 @@ private:
         }
         return combined;
     }
+    struct Hook { std::string who, script; };
+    using HookList = std::pair<std::vector<Hook>, std::vector<Hook>>;
+    std::map<std::wstring, HookList> automatic;
+
+    // A mod may ship an already hooked game script. Strip only recognized entry
+    // calls. A single distinct body can stay intact. Multiple changed bodies
+    // require a common instruction layout and agreeing constant edits.
+    bool CombineScripts(const std::wstring& name, const std::vector<const Loose*>& providers) {
+        Bytes base;
+        size_t entry;
+        if (!Vanilla(name, base) || !NcsEntry(base, entry)) return false;
+        NcsParts original;
+        if (!SplitNcs(base, entry, original) || original.body != base) return false;
+        auto stem = name.substr(0, name.size() - 4);
+        std::set<std::wstring> targets;
+        HookList calls;
+        std::map<std::wstring, Bytes> helpers;
+        Bytes body;
+        std::string owners;
+        bool multipleBodies = false;
+        std::set<std::string> seen;
+        for (auto* l : providers) {
+            Bytes raw;
+            NcsParts part;
+            if (!l->Load(raw)) return false;
+            auto id = FileDigest(raw);
+            if (id.empty()) return false;
+            if (!seen.insert(id).second) continue;
+            if (!SplitNcs(raw, entry, part)) return false;
+            for (auto* list : {&part.before, &part.after}) for (auto& h : *list) {
+                auto file = h + L".ncs";
+                auto* source = Winner(file);
+                Bytes target;
+                size_t at;
+                if (h == stem || !targets.insert(h).second || !source || !source->Load(target) ||
+                    !NcsEntry(target, at) || at != 13 ||
+                    std::count_if(loose.begin(), loose.end(), [&](const Loose& x) { return x.name == file; }) != 1) return false;
+                (list == &part.before ? calls.first : calls.second).push_back({l->owner, Utf8(h)});
+            }
+            Bytes prefix;
+            std::wstring originalName;
+            if (Forwarder(part.body, originalName, prefix)) {
+                Bytes copy;
+                auto* source = Winner(originalName);
+                auto helper = L"mf_auto_" + Wide(id.substr(0, 20));
+                auto file = helper + L".ncs";
+                if (!source || originalName == name || !source->Load(copy) || copy != base ||
+                    std::count_if(loose.begin(), loose.end(), [&](const Loose& x) { return x.name == originalName; }) != 1 ||
+                    Winner(file) || files.count(file) || !targets.insert(helper).second) return false;
+                helpers[file] = std::move(prefix);
+                calls.first.push_back({l->owner, Utf8(helper)});
+            } else if (part.body != base && part.body != body) {
+                if (body.empty()) body = std::move(part.body);
+                else {
+                    if (!multipleBodies) {
+                        Bytes first = base;
+                        if (!OverlayConstants(base, body, first)) return false;
+                        body.swap(first);
+                        multipleBodies = true;
+                    }
+                    if (!OverlayConstants(base, part.body, body)) return false;
+                }
+            }
+            if (!owners.empty()) owners += " + ";
+            owners += l->owner;
+        }
+        if (seen.size() < 2 || (!multipleBodies && targets.empty())) return false;
+        if (!body.empty() && !multipleBodies && !NcsLayout(body, 13, body.size(), false)) return false;
+        for (auto& h : helpers) files[h.first] = std::move(h.second);
+        files[name] = body.empty() ? std::move(base) : std::move(body);
+        if (!targets.empty()) automatic[stem] = std::move(calls);
+        Say("COMBINED " + Utf8(name) + " (automatic, " + std::to_string(targets.size()) +
+            " calls" + (multipleBodies ? ", constant edits" : "") + "): " + owners);
+        return true;
+    }
     void WholeFiles() {
         auto combined = CompatibleFiles();
+        std::map<std::wstring, std::vector<const Loose*>> scripts;
+        for (auto& l : loose) if (EndsWith(l.name, L".ncs")) scripts[l.name].push_back(&l);
+        for (auto& s : scripts)
+            if (s.second.size() > 1 && !files.count(s.first) && CombineScripts(s.first, s.second)) combined.insert(s.first);
         std::map<std::wstring, const Loose*> seen;
         std::set<std::wstring> twice;
         for (auto& l : loose) {
@@ -658,8 +737,10 @@ private:
 
     // ---- scripts
     void Scripts() {
-        struct Hook { std::string who, script; };
-        std::map<std::wstring, std::pair<std::vector<Hook>, std::vector<Hook>>> all;
+        std::set<std::pair<std::wstring, std::string>> recovered;
+        for (auto& s : automatic) for (auto* list : {&s.second.first, &s.second.second})
+            for (auto& h : *list) recovered.insert({s.first, h.script});
+        auto all = std::move(automatic);
         for (auto& h : compatibilityHooks) all[h.first].first.push_back({"compatibility", Utf8(h.second)});
         Each("scripts", [&](Mod& m, const Json& e) {
             std::string s = e["script"].str;
@@ -673,6 +754,10 @@ private:
                 if (!Name(e[when].str) || h.size() > 60) { Error(m, e.line, "not a script name: " + Short(e[when].str)); continue; }
                 if (h == name) { Error(m, e.line, "a script can't hook itself"); continue; }
                 if (!files.count(h + L".ncs") && !Winner(h + L".ncs") && !Vanilla(h + L".ncs", b)) { Error(m, e.line, "no " + Utf8(h) + ".ncs in the mod's override folder"); continue; }
+                if (recovered.count({name, Utf8(h)})) {
+                    Say("SCRIPT " + Utf8(name) + ": already calls " + Utf8(h) + ", skipped duplicate from " + Utf8(m.id));
+                    continue;
+                }
                 (when[1] == 'r' ? all[name].first : all[name].second).push_back({Utf8(m.id), Utf8(h)});
             }
         });

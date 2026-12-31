@@ -18,7 +18,7 @@ All parts are optional. Comments with `//` and a comma before a closing bracket 
 Mods load in alphabetical order of their folder names; the later one wins where two change the same thing to different values.
 Players can create `Mods\loadorder.txt`, one folder name per line; mods it doesn't name load before those. A minus in
 front (`-MyMod`) switches a mod off. "The same thing" is one string, one table cell, one field. Independent text and cell changes are kept. Within one mod its manifest refines its files.
-Whole replacements for the same script, conversation or creature compete as files. The log names the winner. To combine
+Whole replacements for the same conversation, creature or incompatible script compete as files. The log names the winner. To combine
 independent creature changes, use field edits. Two incompatible script bodies can still require a patch.
 
 Files that lie loose in `packages\core\override`, in the game folder or in Documents, count too: their texts and tables are compared
@@ -67,9 +67,27 @@ A complete `.gda` in your `override` folder works as well. Its rows are merged c
 ```
 
 Your compiled script goes to `Mods\MyMod\override\mymod_module.ncs`. `pre` runs before the game's script, `post` after it, for every
-event that script gets, with the same `GetCurrentEvent()`. All mods' hooks run, in load order. The game's script always runs too:
-a hook cannot stop it. Hooks need a readable, compatible compiled script. Examples include `module_core`, `player_core`, `rules_core`, `creature_core`, area
+event that script gets, with the same `GetCurrentEvent()`. Manifest hooks run in load order after any automatic hooks in the same phase. The main script also runs.
+A hook cannot stop it. Hooks need a readable, compatible compiled script. Examples include `module_core`, `player_core`, `rules_core`, `creature_core`, area
 and plot scripts. If another mod replaces the script as a whole, the hooks go around its copy.
+
+### Compiled replacements in 1.1.0
+
+If several mods replace the same named game script, the framework looks up the installed original, including BioWare patches.
+It recognizes the following patterns without a mod ID or manifest.
+
+- Multiple bodies can change different integer, float, same-length string or resource constants. They must keep the original
+  instruction layout and every other instruction. Two values for a single operand invalidate the entire automatic merge.
+- The framework recovers standard GetCurrentEvent and HandleEventRef calls around the entry jump. They can surround a single
+  replacement body. Each target must be a distinct, available void script. A matching manifest call is skipped to avoid duplication.
+- A simple void wrapper may save the original event in one local, do work and end in HandleEvent to a uniquely named,
+  byte-identical copy of the game script. The framework removes the forwarding tail in a private copy and runs the prefix before
+  the main code. This requires a recognized compiler layout with no early return, reassignment or by-reference changes.
+
+Look for COMBINED and SCRIPT in DA2ModFramework.log. When any input fails the checks, the normal whole-file winner applies.
+The framework cannot reconcile incompatible quest logic. Use explicit hooks for new work.
+
+### Hook tips
 
 - Look at the event type first and return. `rules_core` and `creature_core` run very often.
 - The game stops scripts that call each other more than about nine levels deep. Hooks don't add a level to the game's own script.
